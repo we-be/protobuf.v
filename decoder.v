@@ -49,6 +49,11 @@ fn (mut d Decoder) read_varint_slow() !u64 {
 		}
 		b := d.buf[d.pos]
 		d.pos++
+		// the 10th byte holds bit 63 only: data above it would not fit in a
+		// u64. refuse it rather than drop it, as Go's protowire does.
+		if shift == 63 && b & 0x7e != 0 {
+			return error('varint overflows 64 bits')
+		}
 		result |= u64(b & 0x7f) << shift
 		if b & 0x80 == 0 {
 			return result

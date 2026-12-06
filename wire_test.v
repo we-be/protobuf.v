@@ -347,6 +347,33 @@ fn test_malformed_varints() {
 		0x01])
 }
 
+// a 10th byte above 1 carries bits past 63: refused, not truncated. 0x01 is
+// u64 max, and 0x81 keeps going to the 11-byte error.
+fn test_varint_overflowing_64_bits() ! {
+	nine := []u8{len: 9, init: 0xff}
+	for last in [u8(0x02), 0x03, 0x7f] {
+		mut buf := nine.clone()
+		buf << last
+		assert expect_varint_error(buf)
+	}
+	mut low := []u8{len: 9, init: 0x81}
+	low << u8(0x02)
+	assert expect_varint_error(low)
+	mut max := nine.clone()
+	max << u8(0x01)
+	mut d := Decoder{
+		buf: max
+	}
+	assert d.read_varint()! == max_u64
+	assert !d.more()
+	// skip reads the same varint
+	mut s := Decoder{
+		buf: [u8(0xff), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02]
+	}
+	s.skip(.varint) or { return }
+	assert false, 'skip took an overflowing varint'
+}
+
 fn test_bad_tags() {
 	assert expect_tag_error([u8(0x00)]) // field 0
 	assert expect_tag_error([u8(0x0b)]) // group start, wire type 3
