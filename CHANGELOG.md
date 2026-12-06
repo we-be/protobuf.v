@@ -12,6 +12,15 @@ mappings, and generated enums/oneof sum types — together with `protobuf.Encode
 `protobuf.json_*` helpers are `pub` only so generated code can call them across
 modules; they are runtime-internal and not covered by the semver contract.
 
+## [1.3.1] - 2026-12-06
+
+### Fixed
+- **A varint wider than 64 bits is refused.** The 10th byte of a varint holds
+  bit 63 only; `Decoder.read_varint` (and so `decode` and `skip`) took any 10th
+  byte and dropped its upper bits, so `ff×9 02` decoded as `i64` max. It is an
+  error now, as in Go's protowire; no encoder writes one, and `ff×9 01` (u64
+  max, every negative `int32`/`int64`) still reads.
+
 ## [1.3.0] - 2026-11-16
 
 ### Changed
@@ -207,6 +216,7 @@ Initial proto3 wire runtime and `vpbgen` code generation: messages, nested
 types, enums (open), scalars, `optional`, `repeated`/`packed`, `map<K,V>`, and
 `oneof` (sum types), with a protoc byte-oracle and adversarial fuzzing.
 
+[1.3.1]: https://github.com/we-be/protobuf.v/releases/tag/v1.3.1
 [1.3.0]: https://github.com/we-be/protobuf.v/releases/tag/v1.3.0
 [1.2.1]: https://github.com/we-be/protobuf.v/releases/tag/v1.2.1
 [1.2.0]: https://github.com/we-be/protobuf.v/releases/tag/v1.2.0
