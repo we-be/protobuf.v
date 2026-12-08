@@ -205,3 +205,13 @@ fn test_json_path_conversion_is_linear() {
 	assert json_camel_path(snake) == camel
 	assert sw.elapsed().milliseconds() < 500
 }
+
+fn test_json_quoted_negative_zero() ! {
+	assert json_intv(json2.Any('-0'))! == 0
+}
+
+fn test_json_numeric_negative_zero_keeps_float_sign() ! {
+	for s in ['-0', '-0.0', '-0e0'] {
+		assert math.f64_bits(json_f64v(json_parse(s)!)!) == u64(0x8000000000000000)
+	}
+}

@@ -131,7 +131,10 @@ fn (mut p JsonParser) value() !json2.Any {
 				else {}
 			}
 			if !is_json_number(s) { return error('protojson: invalid number') }
-			if v := json_key_i64(s) { return json2.Any(v) }
+			if v := json_key_i64(s) {
+				if v == 0 && s.starts_with('-') { return json2.Any(strconv.atof64(s)!) }
+				return json2.Any(v)
+			}
 			if v := json_key_u64(s) { return json2.Any(v) }
 			return json2.Any(strconv.atof64(s)!)
 		}
