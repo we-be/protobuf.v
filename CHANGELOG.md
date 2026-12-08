@@ -5,12 +5,93 @@ All notable changes to protobuf.v are documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 The stable public API is the generated message surface — `encode`/`encoded_size`/
-`encode_to`, `decode`, and (with `-json`) `json`/`from_json`/`json_value`/
+`encode_to`, `decode`, `merge_from`, and (with `-json`) `json`/`from_json`/`json_value`/
 `from_json_value`, plus `to_any`/`from_any`, the `as_time`/`as_duration` WKT
 mappings, and generated enums/oneof sum types — together with `protobuf.Encoder`,
 `protobuf.Decoder`, `protobuf.WireType`, and `zigzag_encode`/`zigzag_decode`. The
 `protobuf.json_*` helpers are `pub` only so generated code can call them across
 modules; they are runtime-internal and not covered by the semver contract.
+
+## [1.4.0] - 2026-12-07
+
+Hardening release: the fixes from a full review of 1.3.1 (wire decode, JSON,
+the generator and CI). The runtime and the generated code changed together —
+**regenerate stubs with `vpbgen`**. Requires V 0.5.3.
+
+### Security
+- **Deep nesting is an error, not a stack overflow.** Generated decode had no
+  depth limit, so about 15 KB of nested messages crashed the process. Decode
+  now stops at `protobuf.max_decode_depth` (100, the C++ and upb default).
+- **Decode time and memory are linear in the input.** A singular message
+  field repeated N times was re-encoded and re-decoded on every occurrence
+  (64 KB took about 52 s), and every nesting level copied its payload. Nested
+  messages now merge in place from the borrowed slice.
+- **Encoding a deep chain is linear.** Each level used to re-walk its subtree
+  for the length prefix; the tree is sized once, then written.
+- **`json()` on `Any` inside `Any` is bounded** (100 levels,
+  `protobuf.json_max_any_depth`), and JSON input and output stop at 1000
+  levels (`protobuf.json_max_depth`) instead of overflowing the stack.
+- **A `json_name` cannot inject code into the generated file.** Names from
+  the schema are written as escaped V string literals; a `json_name` holding
+  `${...}` used to be evaluated by the generated program.
+- **`vpbgen` imports stay inside the search roots.** An import path that is
+  absolute or contains `.`, `..`, an empty segment or a backslash is
+  rejected, which is protoc's rule.
+- **A negative `Decoder.pos` is refused** instead of reading before the
+  buffer.
+
+### Added
+- **`m.merge_from(buf)!`** on every generated message: decode into an
+  existing value with protobuf's merge rules. `T.decode` is a wrapper over
+  it.
+- **A weekly conformance workflow** re-runs Google's suite: 1486 of 1486
+  applicable proto3 cases (18 more than 1.3.1).
+
+### Changed
+- **A string field holding invalid UTF-8 is a decode error**, as proto3
+  requires and protobuf-go and protoc enforce. `bytes` fields are unaffected.
+- **A known field sent with the wrong wire type is an unknown field.** It is
+  kept in `pb_unknown` and re-emitted, as protobuf-go and protoc do; it used
+  to be read as the schema's type. In a map entry a mistyped key or value is
+  skipped.
+- **ProtoJSON input is strict where protojson is.** The JSON parser is now
+  in this repo. Rejected: duplicate keys (including a field under both its
+  JSON and proto name, and two spellings of one map key), invalid UTF-8 and
+  lone surrogates, integers that do not fit the field (64-bit integers are
+  read exactly, not through `f64`), enum numbers outside int32, a bool map
+  key other than `"true"`/`"false"`, malformed or out-of-range `Duration`
+  and `Timestamp` strings, invalid `FieldMask` paths, and a `Value` with no
+  kind. A `"_type"` key inside a `Struct` is an ordinary key.
+- **`NullValue` is JSON `null`** on output and input, with presence.
+- **An `Any` whose bytes do not decode is an error in `json()`**; it used to
+  be emitted raw and lost on the way back.
+- **`vpbgen` rejects schemas protoc rejects**: a field number or name that
+  is `reserved`, numbers 19000 to 19999, duplicate field names, enum aliases
+  without `allow_alias = true`, and type names that would collide once
+  flattened. Message and service names are capitalized in V; a package-less
+  import is not prefixed.
+- **`vpbgen -grpc`: a Connect request body that fails to decode is
+  `invalid_argument`** in the generated dispatch (was `internal`).
+- **The V pin is the 0.5.3 release**; CI builds it with
+  `.github/setup-v.sh` and verifies formatting.
+
+### Fixed
+- **`-0.0` in a `float` or `double` field is encoded**, and survives JSON.
+- **An `int32`, `sint32` or `sfixed32` value whose low 32 bits are zero is
+  the default** and is omitted, instead of going out as an explicit zero.
+- **A message value repeated inside one map entry merges** instead of
+  keeping the last occurrence.
+- **`Duration` JSON with a fraction that starts with `0`** (`"1.05s"`, the
+  library's own output) parses.
+- **`vpbgen` reads schema numbers as protoc does**: an octal literal is
+  octal, and a fractional, exponent or out-of-range field or enum number is
+  an error instead of a misread value. Option values protoc accepts
+  (`1e-9`, `.5`, adjacent string literals) parse.
+- **Generated code compiles for** an enum-only file with `-json`, a `oneof`
+  with one arm, lowercase message names, and `map<bool, …>` or fixed-width
+  map keys under `-prod`.
+- **`vpbgen -grpc` without `-o`** no longer prints its status line into the
+  generated code, and a failing gRPC step leaves no message file behind.
 
 ## [1.3.1] - 2026-12-06
 

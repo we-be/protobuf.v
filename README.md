@@ -6,7 +6,9 @@
 Complete Protocol Buffers (proto3) for V: a `.proto` → V code generator, a
 wire-format runtime, canonical JSON, and gRPC/Connect service stubs.
 Byte-exact against protoc, JSON-conformant against Go's protojson, and
-**2–3× faster than `google.golang.org/protobuf` on both encode and decode**.
+**faster than `google.golang.org/protobuf` on both encode and decode**: about
+2× on encode and 1.5× on decode on a desktop core (see
+[Performance](#performance)).
 
 - **The full proto3 language** — messages, enums, `optional`, `repeated`,
   `map`, `oneof`, nested types, `import` with embedded well-known types,
@@ -15,8 +17,12 @@ Byte-exact against protoc, JSON-conformant against Go's protojson, and
 - **Canonical JSON** (protojson) with the spec's WKT special forms
 - **gRPC client + [Connect](https://connectrpc.com) server codegen** for
   [we-be/grpc.v](https://github.com/we-be/grpc.v)
-- **Passes the official protobuf conformance suite** — 1468/1468 applicable
-  proto3 cases, 0 unexpected failures (see [`conformance/`](conformance/))
+- **Passes the official protobuf conformance suite** — 1486/1486 applicable
+  proto3 cases, 0 unexpected failures, re-run weekly by CI (see
+  [`conformance/`](conformance/))
+- **Bounded on hostile input** — nesting past 100 levels, invalid UTF-8 in a
+  string field and malformed JSON are errors, and decode time and memory are
+  linear in the input
 - **Recursive messages** (`descriptor.proto`-style self-references) and proto3
   message-merge semantics
 - **Five independent oracles** — protoc, protobuf-go's protojson, the official
@@ -25,18 +31,18 @@ Byte-exact against protoc, JSON-conformant against Go's protojson, and
 ## Stability
 
 **1.0 — the public API is stable and follows [SemVer](https://semver.org).** The
-contract covers the generated message surface (`encode`/`decode`/`json`/
-`from_json`/`to_any`/`as_time`…), the generated enums and oneof sum types, and
+contract covers the generated message surface (`encode`/`decode`/`merge_from`/
+`json`/`from_json`/`to_any`/`as_time`…), the generated enums and oneof sum types, and
 `protobuf.Encoder`/`Decoder`/`WireType`/`zigzag_*`. The `protobuf.json_*` helpers
 are `pub` only so generated code can reach them across modules — they are
 runtime-internal and may change. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Requirements
 
-protobuf.v builds on **V master**, pinned to the commit in
-[`.v-version`](.v-version) — what CI builds, via
-[`.github/setup-v.sh`](.github/setup-v.sh). Stable V 0.5.2 predates the 64-bit `int` change the wire layer
-now accounts for; use the pinned commit.
+protobuf.v builds on **V 0.5.3**: [`.v-version`](.v-version) holds that
+release's commit, which is what CI builds via
+[`.github/setup-v.sh`](.github/setup-v.sh). The V 0.5.2 release and earlier
+predate the 64-bit `int` the wire layer accounts for and are not supported.
 
 ## Quickstart
 
@@ -89,7 +95,7 @@ p := Ping{
 bin := p.encode() // deterministic wire bytes
 q := Ping.decode(bin)! // and back — q == p
 
-j := p.json() // {"host":"example.com","at":"2026-08-08T…Z","latenciesNs":{"p50":"1200000"},"code":200}
+j := p.json()! // {"host":"example.com","at":"2026-08-08T…Z","latenciesNs":{"p50":"1200000"},"code":200}
 r := Ping.from_json(j)!
 
 if res := q.result {
@@ -115,42 +121,45 @@ vpbgen [-m module] [-I dir]... [-json] [-o out_pb.v] [-grpc out_grpc.v] schema.p
 | `-grpc out.v` | also emit gRPC client stubs + Connect server glue for the file's services |
 
 Imports resolve against `-I` dirs, then the schema's own directory, then
-embedded copies of the `google/protobuf` well-known types — so
-`import "google/protobuf/timestamp.proto"` needs no files on disk. Output
-is self-contained (imported types are generated in), so run vpbgen once
-per V module.
+embedded copies of seven `google/protobuf` well-known types (`timestamp`,
+`duration`, `empty`, `any`, `field_mask`, `wrappers`, `struct`) — so
+`import "google/protobuf/timestamp.proto"` needs no files on disk. `api`,
+`type` and `source_context` are not embedded and need the file on an `-I`
+path; `descriptor.proto` is proto2 and is not supported. An import path may
+not be absolute or contain `..`. Output is self-contained (imported types
+are generated in), so run vpbgen once per V module.
 
 ## Performance
 
 Paired V and Go harnesses over the same schema — identical deterministic
 data, identical timing methodology, byte-identical output verified — in
-[bench/](bench). V/Go time, lower is faster than Go (Go 1.26,
-protobuf-go v1.36.11, V `-prod`):
+[bench/](bench). V/Go time, lower is faster than Go (Ryzen 7 5800X3D,
+Go 1.27.4, protobuf-go v1.36.11, V 0.5.3 `-prod`, release 1.4.0):
 
 | payload | encode | decode |
 |---|---|---|
-| 86 B | **0.25** | **0.37** |
-| 15 KB | **0.31** | **0.32** |
-| 1.6 MB | **0.49** | **0.38** |
+| 86 B | **0.44** | **0.63** |
+| 15 KB | **0.41** | **0.55** |
+| 1.6 MB | **0.51** | **0.69** |
 
 The schema exercises maps, a oneof, and a Timestamp submessage — and the
 gap *widened* when those were added: Go pays a heap pointer per submessage
 and an interface box per oneof arm; V's inline structs and boxed sum types
-don't. The design behind it: single-pass encoding into one exactly-sized
-buffer (`encoded_size()` + `encode_to()`, no length backpatching), `&`
-receivers on generated methods, a decode path that borrows sub-buffers
-(`read_view`) instead of cloning them, and a single-byte-varint fast path
-so the common tag/field read skips the loop. CI attaches a fresh
-benchmark report to every release.
+don't. The design behind it: encoding sizes the tree once and writes into
+one exactly-sized buffer (no length backpatching), `&` receivers on
+generated methods, a decode path that merges nested messages in place from
+borrowed sub-buffers (`read_view`) instead of cloning them, and a
+single-byte-varint fast path so the common tag/field read skips the loop.
+CI attaches a fresh benchmark report to every release.
 
 Ratios are hardware-dependent, and we report both rather than cherry-pick.
-On desktop cores (Zen 2 above, including pinned to 4 CPUs) V wins every
-cell. On GitHub's shared Azure vCPUs encode wins comfortably (0.50–0.69),
-and decode wins for realistic payloads too — 0.79 at 15 KB, 0.82 at 1.6 MB
-— with only sub-100-byte decode at ~1.1× Go, where fixed per-call setup
-dominates. CI runs the full benchmark on every push with per-op regression
-gates, prints the runner's table to the log, and fails the build if either
-path slows relative to Go.
+The table above is one desktop core; earlier releases measured 2–3× there,
+before V made `int` 64-bit and before decode validated UTF-8 and wire
+types. On GitHub's shared runners the three CI runs before this release
+put encode between 0.44 and 0.91 and decode between 0.68 and 0.96: ahead
+of Go in every cell, with a wide spread from run to run. CI runs the full
+benchmark on every push, prints the runner's table to the log, and fails
+the build if encode passes 1.1× or decode 1.5× of Go's time.
 
 ## What generates to what
 
@@ -165,10 +174,11 @@ path slows relative to Go.
 | `enum` | V enum, open — unknown values survive roundtrips |
 | `import` | cross-package references; foreign packages get a CamelCase prefix (`google.protobuf.Timestamp` → `GoogleProtobuf_Timestamp`) |
 | `Timestamp`, `Duration` | `as_time()`/`from_time()` ↔ `time.Time`, `as_duration()`/`from_duration()` ↔ `time.Duration` (saturating, like protobuf-go) |
-| unknown fields | preserved in `pb_unknown []u8`, re-emitted on encode — older schemas forward newer data losslessly |
+| unknown fields | preserved in `pb_unknown []u8`, re-emitted on encode — older schemas forward newer data losslessly; a known field sent with the wrong wire type is kept there too, as protobuf-go does |
+| merging | `m.merge_from(buf)!` decodes into an existing value with protobuf's merge rules: scalars overwrite, repeated fields append, messages merge |
 | `Any` | when `google/protobuf/any.proto` is imported, every message gets `m.to_any()` and `T.from_any(any)!`; JSON does canonical `@type` expansion (fields spread for normal messages, `value`-wrapped for WKTs) via a resolver generated over the fileset — no runtime type registry |
 | `[deprecated = true]` | field carries V's `@[deprecated]` attribute — the compiler warns on cross-module use |
-| `service`/`rpc` | with `-grpc`: a `<Service>Client` (unary methods over `grpc.Client`) plus a `<Service>Handler` interface and dispatch struct for `grpc.ConnectServer` |
+| `service`/`rpc` | with `-grpc`: a `<Service>Client` (unary and buffered-streaming methods over `grpc.Client`) plus a `<Service>Handler` interface and a dispatch struct for `grpc.ConnectServer` and `grpc.GrpcServer` |
 
 Canonical JSON (with `-json`) follows the protojson spec: lowerCamel names
 (or an explicit `[json_name = "..."]` override; the original proto name is
@@ -177,13 +187,21 @@ name, defaults omitted except presence fields, and the WKT special forms —
 RFC 3339 timestamps, `"1.5s"` durations, unwrapped wrappers, `Struct` as
 plain JSON, camelCase field masks.
 
-Known edges, stated plainly: `map<bool, …>` is rejected (V maps cannot key
-on bool); an `Any` whose `type_url` names a type outside the generated
-fileset can't be JSON-expanded, so it degrades to a raw
-`{"@type", "value": <base64>}` form rather than erroring; unknown *JSON*
-keys are ignored on parse; V's `==` includes `pb_unknown`; recursion
-through singular message fields is rejected (repeated/map/oneof recursion
-is fine).
+Known edges, stated plainly: `map<bool, …>` is stored as `map[int]V` (V
+maps cannot key on bool; the wire and JSON forms are still bool); an `Any`
+whose `type_url` names a type outside the generated fileset has no JSON
+form, so `json()` and `from_json()` return an error for it (binary encode
+and decode are unaffected); unknown *JSON* keys are ignored on parse; V's
+`==` includes `pb_unknown`; a back-edge through a singular message field
+is boxed as `?&T`.
+
+Limits, all returned as errors: binary decode stops at 100 levels of
+nesting (`protobuf.max_decode_depth`, the C++ and upb default); JSON input
+and output stop at 1000 levels (`protobuf.json_max_depth`) and `Any` inside
+`Any` at 100; a string field must be valid UTF-8 on decode, as proto3
+requires. JSON parsing is strict where protojson is: duplicate keys,
+integers that do not fit the field, and malformed timestamps, durations
+and field masks are rejected.
 
 ## How it's validated
 
@@ -197,9 +215,14 @@ is fine).
   CI): the generated client runs against a real grpc-go server over
   TLS/HTTP-2, and connect-go clients run against the generated Connect
   server in both codecs.
-- **Adversarial fuzzing**: decoder-level fuzz in `v test .`, plus
-  generated-code fuzzing with bit-flipped, truncated, and spliced buffers
-  — decode errors or succeeds, never panics.
+- **Official conformance suite** ([conformance/](conformance/)): a
+  [weekly workflow](.github/workflows/conformance.yml) builds Google's
+  runner and re-checks the result.
+- **Adversarial inputs** in `v test .`: random and mutated buffers through
+  the runtime `Decoder`; bit-flipped, truncated and spliced encodings
+  through a generated decoder; and one case each for deep nesting,
+  repeated merges, mistyped fields and invalid UTF-8 — decode errors or
+  succeeds, never panics.
 
 ```sh
 v test .                # unit + fuzz
@@ -211,8 +234,8 @@ interop/run.sh 2000 7   # more messages, different seed
 
 The runtime under the generated code is small and policy-free — field
 helpers write tag + value unconditionally, zero-elision is the generated
-code's decision. You can target it by hand; generated code is exactly this
-shape:
+code's decision. You can target it by hand; generated code has this shape,
+plus a nesting limit:
 
 ```v
 import protobuf
@@ -241,10 +264,12 @@ fn Person.decode(buf []u8) !Person {
 	}
 	for d.more() {
 		field, wt := d.read_tag()!
-		match field {
-			1 { p.name = d.read_string()! }
-			2 { p.id = d.read_int32()! }
-			else { d.skip(wt)! }
+		if field == 1 && wt == .len_delim {
+			p.name = d.read_string()!
+		} else if field == 2 && wt == .varint {
+			p.id = d.read_int32()!
+		} else {
+			d.skip(wt)!
 		}
 	}
 	return p
@@ -252,9 +277,11 @@ fn Person.decode(buf []u8) !Person {
 ```
 
 Decoding is defensive throughout: truncated or overlong varints, field
-number 0, group wire types, and length prefixes past the buffer end are
-errors, never panics. Public `read_bytes` copies, so decoded messages
-never alias the input; sub-decoding borrows views internally.
+number 0, group wire types, length prefixes past the buffer end and
+invalid UTF-8 in `read_string` are errors, never panics. The reader does
+not check that a tag's wire type suits the read you call, so check `wt`
+as above. Public `read_bytes` copies, so decoded messages never alias the
+input; sub-decoding borrows views internally.
 
 ## Example app
 

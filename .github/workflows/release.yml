@@ -32,7 +32,7 @@ jobs:
           path: repo
           persist-credentials: false
 
-      # the V commit CI tests against (.v-version) — no V release bootstraps
+      # the V commit CI tests against (.v-version)
       - name: Setup V
         run: ./.github/setup-v.sh
 
@@ -62,7 +62,7 @@ jobs:
           path: repo
           persist-credentials: false
 
-      # the V commit CI tests against (.v-version) — no V release bootstraps
+      # the V commit CI tests against (.v-version)
       - name: Setup V
         run: ./.github/setup-v.sh
 

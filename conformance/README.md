@@ -7,10 +7,11 @@ implementations).
 ## Result (proto3)
 
 ```
-CONFORMANCE SUITE PASSED: 1468 successes, 4134 skipped, 0 expected failures, 0 unexpected failures.
+CONFORMANCE SUITE PASSED: 1486 successes, 4134 skipped, 0 expected failures, 0 unexpected failures.
 ```
 
-- **All 1468 applicable proto3 tests pass (100%), 0 unexpected failures.**
+- **All 1486 applicable proto3 tests pass (100%), 0 unexpected failures.**
+  [A weekly workflow](../.github/workflows/conformance.yml) re-runs it.
 - **4134 skipped**: proto2, editions, and the text-format / JSPB wire formats —
   all documented non-goals; the testee returns `skipped` for them.
 - A few *Recommended* (optional, non-gating) cases remain — see
@@ -35,7 +36,8 @@ clone.
 
 - `testee.v` — speaks the length-delimited `ConformanceRequest`/`Response`
   protocol on stdin/stdout, decoding/re-serializing `TestAllTypesProto3`.
-- `failure_list.txt` — the 10 known-failing cases, with rationale.
+- `failure_list.txt` — no known failures; it records the Recommended
+  cases that still warn.
 - `run.sh` — end-to-end harness.
 - `conf_pb.v`, `.stage/`, `.protobuf-src/`, `.testee_bin` — generated/build
   artifacts (gitignored).
