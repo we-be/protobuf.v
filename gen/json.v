@@ -300,8 +300,8 @@ fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname 
 		return
 	}
 	if fld.label == .optional || info.kind == .message {
-		b.writeln('\tif ${name} := m.${name} {')
-		b.writeln('\t\to[${jn}] = ${g.json_field_emit(info, fld, name)}')
+		b.writeln('\tif ${opt_bind(name)} := m.${name} {')
+		b.writeln('\t\to[${jn}] = ${g.json_field_emit(info, fld, opt_bind(name))}')
 		b.writeln('\t}')
 		return
 	}

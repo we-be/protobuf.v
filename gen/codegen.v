@@ -213,6 +213,17 @@ fn packed_elem_width(t string) int {
 	}
 }
 
+// opt_bind is the name an optional field's value is bound to in generated
+// code: the field's own name, unless that would redefine a name the
+// generated function already uses.
+fn opt_bind(name string) string {
+	return if name in ['m', 'n', 'e', 'o', 'depth', 'protobuf', 'json2'] || name.starts_with('pb_') {
+		'${name}_opt'
+	} else {
+		name
+	}
+}
+
 fn zero_literal(t string) string {
 	return match t {
 		'bool' { 'false' }
@@ -1116,16 +1127,16 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 	}
 	match info.kind {
 		.message {
-			b.writeln('\tif ${name} := m.${name} {')
+			b.writeln('\tif ${opt_bind(name)} := m.${name} {')
 			b.writeln('\t\te.write_tag(${n}, .len_delim)')
 			b.writeln('\t\te.write_varint(u64(pb_sz[pb_at]))')
-			b.writeln('\t\tpb_at = ${name}.pb_write(mut e, pb_sz, pb_at + 1)')
+			b.writeln('\t\tpb_at = ${opt_bind(name)}.pb_write(mut e, pb_sz, pb_at + 1)')
 			b.writeln('\t}')
 		}
 		.enum_ {
 			if fld.label == .optional {
-				b.writeln('\tif ${name} := m.${name} {')
-				b.writeln('\t\te.write_int32_field(${n}, int(${name}))')
+				b.writeln('\tif ${opt_bind(name)} := m.${name} {')
+				b.writeln('\t\te.write_int32_field(${n}, int(${opt_bind(name)}))')
 				b.writeln('\t}')
 			} else {
 				b.writeln('\tif int(m.${name}) != 0 {')
@@ -1135,8 +1146,8 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 		}
 		.scalar {
 			if fld.label == .optional {
-				b.writeln('\tif ${name} := m.${name} {')
-				b.writeln('\t\te.${tagged_writer(fld.typ)}(${n}, ${name})')
+				b.writeln('\tif ${opt_bind(name)} := m.${name} {')
+				b.writeln('\t\te.${tagged_writer(fld.typ)}(${n}, ${opt_bind(name)})')
 				b.writeln('\t}')
 			} else {
 				b.writeln('\tif ${zero_check(fld.typ, 'm.${name}')} {')
@@ -1268,19 +1279,19 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 	}
 	match info.kind {
 		.message {
-			b.writeln('\tif ${name} := m.${name} {')
+			b.writeln('\tif ${opt_bind(name)} := m.${name} {')
 			if rec {
-				write_rec_size(mut b, '\t\t', name)
+				write_rec_size(mut b, '\t\t', opt_bind(name))
 				b.writeln('\t\tn += protobuf.len_field_len(${n}, pb_n)')
 			} else {
-				b.writeln('\t\tn += protobuf.len_field_len(${n}, ${name}.encoded_size())')
+				b.writeln('\t\tn += protobuf.len_field_len(${n}, ${opt_bind(name)}.encoded_size())')
 			}
 			b.writeln('\t}')
 		}
 		.enum_ {
 			if fld.label == .optional {
-				b.writeln('\tif ${name} := m.${name} {')
-				b.writeln('\t\tn += protobuf.tag_len(${n}) + protobuf.varint_len(protobuf.int32_wire(int(${name})))')
+				b.writeln('\tif ${opt_bind(name)} := m.${name} {')
+				b.writeln('\t\tn += protobuf.tag_len(${n}) + protobuf.varint_len(protobuf.int32_wire(int(${opt_bind(name)})))')
 				b.writeln('\t}')
 			} else {
 				b.writeln('\tif int(m.${name}) != 0 {')
@@ -1290,8 +1301,11 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 		}
 		.scalar {
 			if fld.label == .optional {
-				b.writeln('\tif ${name} := m.${name} {')
-				b.writeln('\t\tn += ${scalar_size_expr(fld.typ, n, name)}')
+				// a bool or fixed-width size does not read the value, and an unused
+				// binding is an error under -prod
+				bind := if packed_elem_width(fld.typ) > 0 { '_' } else { opt_bind(name) }
+				b.writeln('\tif ${bind} := m.${name} {')
+				b.writeln('\t\tn += ${scalar_size_expr(fld.typ, n, bind)}')
 				b.writeln('\t}')
 			} else {
 				b.writeln('\tif ${zero_check(fld.typ, 'm.${name}')} {')

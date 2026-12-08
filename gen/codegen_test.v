@@ -408,6 +408,75 @@ message Rec {
 	assert res.output.contains('MANGLE OK'), res.output
 }
 
+fn test_optional_bindings_e2e() ! {
+	// an optional field is read through `if x := m.x {`: a bool or fixed-width
+	// size never reads x (an unused variable is an error under -prod), and a
+	// field named like a local of the generated function redefined it
+	f := parse('syntax = "proto3";
+message Sub {
+	int32 v = 1;
+}
+enum Kind {
+	KIND_UNSPECIFIED = 0;
+	KIND_A = 1;
+}
+message Opt {
+	optional bool on = 1;
+	optional fixed32 f32 = 2;
+	optional sfixed64 s64 = 3;
+	optional double d = 4;
+	optional float fl = 5;
+	optional int32 n = 6;
+	optional string e = 7;
+	optional Sub m = 8;
+	optional Kind o = 9;
+	optional int64 depth = 10;
+	optional uint32 pb_sz = 11;
+	optional bytes protobuf = 12;
+}')!
+	code := generate(f, GenOpts{ json: true })!
+	assert code.contains('if _ := m.on {')
+	assert code.contains('if n_opt := m.n {')
+	dir := os.join_path(os.temp_dir(), 'vpbgen_optbind_${os.getpid()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	os.write_file(os.join_path(dir, 'm_pb.v'), code)!
+	os.write_file(os.join_path(dir, 'main.v'), "fn main() {
+	r := Opt{
+		on:       true
+		f32:      7
+		s64:      -8
+		d:        1.5
+		fl:       2.5
+		n:        6
+		e:        'e'
+		m:        Sub{
+			v: 8
+		}
+		o:        Kind.kind_a
+		depth:    10
+		pb_sz:    11
+		protobuf: [u8(12)]
+	}
+	b := r.encode()
+	assert b.len == r.encoded_size()
+	r2 := Opt.decode(b) or { panic(err) }
+	assert r2 == r
+	back := Opt.from_json(r.json() or { panic(err) }) or { panic(err) }
+	assert back == r
+	println('OPTBIND OK')
+}")!
+	vexe := os.getenv_opt('VEXE') or { 'v' }
+	res := os.exec([vexe, 'run', dir])
+	assert res.exit_code == 0, res.output
+	assert res.output.contains('OPTBIND OK'), res.output
+	assert !res.output.contains('unused variable'), res.output
+	prod := os.exec([vexe, '-prod', '-check', dir])
+	assert prod.exit_code == 0, prod.output
+}
+
 fn test_gen_errors() {
 	expect_gen_error('syntax = "proto3"; message M { Unknown u = 1; }', 'unknown type')
 	expect_gen_error('syntax = "proto3"; enum E { A = 0; B = 0; }', 'allow_alias')

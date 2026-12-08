@@ -12,6 +12,19 @@ mappings, and generated enums/oneof sum types — together with `protobuf.Encode
 `protobuf.json_*` helpers are `pub` only so generated code can call them across
 modules; they are runtime-internal and not covered by the semver contract.
 
+## [1.5.1] - 2026-12-08
+
+### Fixed
+- **Generated code for an `optional` bool or fixed-width field did not build
+  with `-prod`.** The size function bound the field's value and never read it
+  (`bool`, `fixed32`, `sfixed32`, `float`, `fixed64`, `sfixed64`, `double`):
+  a warning in a development build, an error under `-prod`. It binds `_` now.
+  Regenerate stubs with `vpbgen`.
+- **An `optional` field named `n`, `e`, `m`, `o`, `depth`, `protobuf`, `json2`
+  or `pb_...` did not compile at all**: its binding redefined a name the
+  generated function already uses. Such a field's value is now bound as
+  `<name>_opt`; the struct field keeps its name.
+
 ## [1.5.0] - 2026-12-07
 
 ### Changed
