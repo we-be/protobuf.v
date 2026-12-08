@@ -262,9 +262,7 @@ pub fn json_array(a json2.Any) ![]json2.Any {
 
 pub fn json_stringv(a json2.Any) !string {
 	if a is string {
-		// clone: json2's string values can be windows into a decode buffer that
-		// is later reused, which corrupts map/repeated string values once the
-		// parse returns (observed on macOS/arm64). An owned copy is safe.
+		if !utf8.validate_str(a) { return error('protojson: invalid UTF-8') }
 		return a.clone()
 	}
 	return error('protojson: expected string, got ${a.type_name()}')
@@ -709,6 +707,11 @@ pub fn json_key_bool(k string) !bool {
 		'false' { false }
 		else { return error('protojson: invalid bool key') }
 	}
+}
+
+pub fn json_str_out(s string) !json2.Any {
+	if !utf8.validate_str(s) { return error('protojson: invalid UTF-8') }
+	return json2.Any(s)
 }
 
 // emission: 64-bit ints are JSON strings (JS numbers lose precision),

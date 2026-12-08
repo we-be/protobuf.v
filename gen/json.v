@@ -48,7 +48,7 @@ fn field_json_key_pattern(fld Field) string {
 
 fn json_map_key_emit(key_typ string) string {
 	if key_typ == 'string' {
-		return 'k'
+		return 'protobuf.json_stringv(protobuf.json_str_out(k)!)!'
 	}
 	// bool keys are stored as int (0/1) but protojson keys them "false"/"true"
 	if key_typ == 'bool' {
@@ -78,7 +78,7 @@ fn json_scalar_emit(t string, ve string) string {
 		'uint32', 'fixed32' { 'json2.Any(u64(${ve}))' }
 		'uint64', 'fixed64' { 'protobuf.json_u64(${ve})' }
 		'bool' { 'json2.Any(${ve})' }
-		'string' { 'json2.Any(${ve})' }
+		'string' { 'protobuf.json_str_out(${ve})!' }
 		'bytes' { 'protobuf.json_b64(${ve})' }
 		'float' { 'protobuf.json_f32(${ve})' }
 		'double' { 'protobuf.json_f64(${ve})' }
@@ -369,7 +369,7 @@ fn (mut g Gen) emit_wkt_json(mut b strings.Builder, vname string, name string) {
 			b.writeln("\tname := m.type_url.all_after_last('/')")
 			b.writeln('\tinner, wrapped := pb_any_to_json(name, m.value, depth + 1)!')
 			b.writeln('\tmut o := map[string]json2.Any{}')
-			b.writeln("\to['@type'] = json2.Any(m.type_url)")
+			b.writeln("\to['@type'] = protobuf.json_str_out(m.type_url)!")
 			b.writeln('\tif wrapped {')
 			b.writeln("\t\to['value'] = inner")
 			b.writeln('\t} else if inner is map[string]json2.Any {')
@@ -478,7 +478,7 @@ fn (mut g Gen) emit_wkt_json(mut b strings.Builder, vname string, name string) {
 			b.writeln('\tmut ks := m.fields.keys()')
 			b.writeln('\tks.sort()')
 			b.writeln('\tfor k in ks {')
-			b.writeln('\t\to[k] = m.fields[k].json_value_d(depth + 1)!')
+			b.writeln('\t\to[protobuf.json_stringv(protobuf.json_str_out(k)!)!] = m.fields[k].json_value_d(depth + 1)!')
 			b.writeln('\t}')
 			b.writeln('\treturn json2.Any(o)')
 			b.writeln('}')
@@ -504,7 +504,7 @@ fn (mut g Gen) emit_wkt_json(mut b strings.Builder, vname string, name string) {
 			b.writeln('\t\t\t\treturn protobuf.json_f64(k.value)')
 			b.writeln('\t\t\t}')
 			b.writeln('\t\t\t${vname}_StringValue {')
-			b.writeln('\t\t\t\treturn json2.Any(k.value)')
+			b.writeln('\t\t\t\treturn protobuf.json_str_out(k.value)!')
 			b.writeln('\t\t\t}')
 			b.writeln('\t\t\t${vname}_BoolValue {')
 			b.writeln('\t\t\t\treturn json2.Any(k.value)')

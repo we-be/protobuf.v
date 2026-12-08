@@ -278,3 +278,14 @@ fn test_json_value_output_depth_limit() ! {
 	if _ := v.json() { assert false }
 }')!
 }
+
+fn test_json_invalid_utf8_output() ! {
+	json_program('import "google/protobuf/struct.proto"; message M { string s = 1; map<string,int32> names = 2; google.protobuf.Struct meta = 3; google.protobuf.Value v = 4; }', "fn main() {
+	bad := '\\xff'
+	for m in [M{s: bad}, M{names: {bad: 1}},
+		M{meta: GoogleProtobuf_Struct{fields: {bad: GoogleProtobuf_Value{kind: GoogleProtobuf_Value_NullValue{}}}}},
+		M{v: GoogleProtobuf_Value{kind: GoogleProtobuf_Value_StringValue{value: bad}}}] {
+		if _ := m.json() { assert false }
+	}
+}")!
+}
