@@ -723,6 +723,62 @@ fn main() {
 				assert w.encode().len == 0 && w.encoded_size() == 0
 			}
 		}
+		'mutants' {
+			// a bit-flipped, truncated or spliced encoding is an error or a value
+			// whose encoding decodes back to itself: never a panic
+			base := Wire{
+				a:    7
+				role: 'admin'
+				sub:  Inner{
+					name: 'in'
+					num:  3
+				}
+				mi:   {
+					1: 2
+					3: 4
+				}
+				mn:   {
+					'k': Inner{
+						name: 'v'
+					}
+				}
+				rp:   [1, 2, 300]
+				f:    1.5
+				d:    2.5
+				s:    -4
+				x:    9
+				pick: Wire_Arm{
+					value: Inner{
+						name: 'arm'
+					}
+				}
+			}.encode()
+			mut seed := u64(0x9E3779B97F4A7C15)
+			mut decoded := 0
+			for _ in 0 .. 30000 {
+				seed ^= seed << 13
+				seed ^= seed >> 7
+				seed ^= seed << 17
+				at := int((seed >> 8) % u64(base.len))
+				mut b := base[..at].clone()
+				match seed % 3 {
+					0 {
+						b << base[at..]
+						b[at] ^= u8(1) << ((seed >> 40) % 8)
+					}
+					1 {}
+					else {
+						b << base[int((seed >> 24) % u64(base.len))..]
+					}
+				}
+				w := Wire.decode(b) or { continue }
+				once := w.encode()
+				again := Wire.decode(once) or { panic(err) }
+				assert again.encode() == once
+				decoded++
+			}
+			assert decoded > 1000
+		}
 		else {
 			panic('unknown check')
 		}
@@ -782,6 +838,10 @@ fn test_deep_chain_encodes_in_linear_time() {
 
 fn test_int32_with_zero_low_bits_is_the_default() {
 	wire_check('int32range')
+}
+
+fn test_mutated_encodings_error_or_reencode_stably() {
+	wire_check('mutants')
 }
 
 fn test_constant_size_map_keys_prod() ! {
