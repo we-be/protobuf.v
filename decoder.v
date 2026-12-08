@@ -1,5 +1,6 @@
 module protobuf
 
+import encoding.utf8.validate
 import math
 
 // Decoder walks a message buffer: read_tag, then a typed read per known
@@ -129,9 +130,35 @@ pub fn (mut d Decoder) read_view() ![]u8 {
 	return d.buf[start..d.pos]
 }
 
+// proto3 strings must be UTF-8. protobuf-go and protoc refuse anything else,
+// so passing it through would let two parsers disagree on the same bytes.
 pub fn (mut d Decoder) read_string() !string {
+	v := d.read_view()!
+	if !valid_utf8(v) {
+		return error('string field contains invalid UTF-8')
+	}
 	// bytestr copies, so the view never escapes
-	return d.read_view()!.bytestr()
+	return v.bytestr()
+}
+
+// strings are mostly ASCII: clear eight bytes per branch, and hand only what
+// follows the first high byte (a rune start, or invalid) to vlib's DFA
+@[direct_array_access]
+fn valid_utf8(b []u8) bool {
+	mut i := 0
+	for i + 8 <= b.len {
+		if (b[i] | b[i + 1] | b[i + 2] | b[i + 3] | b[i + 4] | b[i + 5] | b[i + 6] | b[i + 7]) & 0x80 != 0 {
+			break
+		}
+		i += 8
+	}
+	for i < b.len && b[i] < 0x80 {
+		i++
+	}
+	if i == b.len {
+		return true
+	}
+	return validate.utf8_data(unsafe { &b[i] }, b.len - i)
 }
 
 // int32/int64 arrive sign-extended to 64 bits; truncation restores them. The

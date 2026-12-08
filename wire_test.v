@@ -401,6 +401,31 @@ fn test_truncated_len_payload() ! {
 	}
 }
 
+// proto3 strings must be UTF-8; a decoder that passes bad bytes through hands
+// the app a `string` that protobuf-go and protoc refuse to parse
+fn test_read_string_refuses_invalid_utf8() ! {
+	ascii := []u8{len: 20, init: `a`}
+	mut good := [u8(22)]
+	good << ascii
+	good << [u8(0xc3), 0xa9]
+	mut ok := Decoder{
+		buf: good
+	}
+	assert ok.read_string()! == 'aaaaaaaaaaaaaaaaaaaaé'
+	// a broken pair, a surrogate, and a stray continuation after an ASCII run
+	mut tail := [u8(21)]
+	tail << ascii
+	tail << u8(0x80)
+	for bad in [[u8(0x02), 0xc3, 0x28], [u8(0x03), 0xed, 0xa0, 0x80], tail] {
+		mut d := Decoder{
+			buf: bad
+		}
+		if _ := d.read_string() {
+			assert false, bad.hex()
+		}
+	}
+}
+
 // pos is public, so a caller can start it below zero; the guards must refuse
 // that instead of indexing before buf
 fn test_negative_pos_is_refused() {
