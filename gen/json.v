@@ -225,10 +225,11 @@ fn (mut g Gen) emit_json_methods(mut b strings.Builder, vname string, scope []st
 	} else {
 		b.writeln('\tobj := protobuf.json_object(a)!')
 		b.writeln('\tmut m := ${vname}{}')
+		b.writeln('\tmut seen := []bool{len: ${m.fields.len}}')
 		b.writeln('\tfor jk, jv in obj {')
 		b.writeln('\t\tmatch jk {')
-		for fld in m.fields {
-			g.emit_json_field_in(mut b, scope, vname, fld)!
+		for i, fld in m.fields {
+			g.emit_json_field_in(mut b, scope, vname, fld, i)!
 		}
 		b.writeln('\t\t\telse {}')
 		b.writeln('\t\t}')
@@ -289,11 +290,15 @@ fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname 
 	b.writeln('\t}')
 }
 
-fn (mut g Gen) emit_json_field_in(mut b strings.Builder, scope []string, vname string, fld Field) ! {
+fn (mut g Gen) emit_json_field_in(mut b strings.Builder, scope []string, vname string, fld Field, index int) ! {
 	info := g.field_info(scope, vname, fld)!
 	name := sanitize(fld.name)
 	pattern := field_json_key_pattern(fld)
 	b.writeln('\t\t\t${pattern} {')
+	b.writeln('\t\t\t\tif seen[${index}] {')
+	b.writeln("\t\t\t\t\treturn error('protojson: duplicate field ${fld.name}')")
+	b.writeln('\t\t\t\t}')
+	b.writeln('\t\t\t\tseen[${index}] = true')
 	// JSON null means "leave at default" for every field EXCEPT a singular
 	// google.protobuf.Value, where null is a legitimate value (NullValue)
 	value_vn := g.vname_for('google.protobuf', [], 'Value')

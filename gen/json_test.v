@@ -302,3 +302,11 @@ fn test_json_fieldmask_paths() ! {
 	assert m.paths == [\'foo_bar\', \'baz.qux_quux\']
 }')!
 }
+
+fn test_json_duplicate_field_names() ! {
+	json_program('message M { string user_name = 1; }', 'fn main() {
+	for s in [\'{"userName":"a","user_name":"b"}\', \'{"user_name":"a","userName":"b"}\', \'{"userName":"a","userName":"b"}\'] {
+		if _ := M.from_json(s) { assert false, s }
+	}
+}')!
+}
