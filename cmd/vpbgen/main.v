@@ -33,7 +33,7 @@ fn write_out(path string, code string) {
 	if vexe != '' {
 		os.exec([vexe, 'fmt', '-w', path])
 	}
-	println('generated ${path}')
+	eprintln('generated ${path}')
 }
 
 fn main() {
@@ -83,15 +83,19 @@ fn main() {
 	code := gen.generate_set(fs, gen.GenOpts{ module_name: mod, json: json }) or {
 		fail('${input}: ${err.msg()}')
 	}
+	gcode := if grpc_out != '' {
+		gen.generate_grpc_set(fs, gen.GenOpts{ module_name: mod, json: json }) or {
+			fail('${input}: ${err.msg()}')
+		}
+	} else {
+		''
+	}
 	if out == '' {
 		print(code)
 	} else {
 		write_out(out, code)
 	}
 	if grpc_out != '' {
-		gcode := gen.generate_grpc_set(fs, gen.GenOpts{ module_name: mod, json: json }) or {
-			fail('${input}: ${err.msg()}')
-		}
 		write_out(grpc_out, gcode)
 	}
 }
