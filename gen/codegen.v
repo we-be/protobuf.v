@@ -279,6 +279,9 @@ fn zero_check(t string, expr string) string {
 		// -0.0 == 0, yet only +0.0 is the default: presence goes by the bits
 		'float' { 'protobuf.f32_is_set(${expr})' }
 		'double' { 'protobuf.f64_is_set(${expr})' }
+		// V's int is 64-bit and the writers keep the low 32 bits: presence must
+		// judge those, or a value like 1 << 32 goes out as an explicit 0
+		'int32', 'sint32', 'sfixed32' { 'i32(${expr}) != 0' }
 		else { '${expr} != 0' }
 	}
 }

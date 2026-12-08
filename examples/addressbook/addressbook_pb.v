@@ -24,7 +24,7 @@ pub fn (m &Person) encoded_size() int {
 	if m.name != '' {
 		n += protobuf.len_field_len(1, m.name.len)
 	}
-	if m.id != 0 {
+	if i32(m.id) != 0 {
 		n += protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(m.id))
 	}
 	if m.email != '' {
@@ -41,7 +41,7 @@ fn (m &Person) pb_sizes(mut pb_sz []int) int {
 	if m.name != '' {
 		n += protobuf.len_field_len(1, m.name.len)
 	}
-	if m.id != 0 {
+	if i32(m.id) != 0 {
 		n += protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(m.id))
 	}
 	if m.email != '' {
@@ -62,7 +62,7 @@ fn (m &Person) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
 	if m.name != '' {
 		e.write_string_field(1, m.name)
 	}
-	if m.id != 0 {
+	if i32(m.id) != 0 {
 		e.write_int32_field(2, m.id)
 	}
 	if m.email != '' {

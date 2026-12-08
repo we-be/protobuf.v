@@ -709,6 +709,19 @@ fn main() {
 			assert sw.elapsed().milliseconds() < 500
 			assert out == chain(16000, []u8{})
 		}
+		'int32range' {
+			// the writers keep the low 32 bits, so presence must look at those
+			big := int(i64(1) << 32)
+			for w in [Wire{
+				a: big
+			}, Wire{
+				s: big
+			}, Wire{
+				x: big
+			}] {
+				assert w.encode().len == 0 && w.encoded_size() == 0
+			}
+		}
 		else {
 			panic('unknown check')
 		}
@@ -764,4 +777,8 @@ fn test_map_entry_message_value_merges() {
 
 fn test_deep_chain_encodes_in_linear_time() {
 	wire_check('encode')
+}
+
+fn test_int32_with_zero_low_bits_is_the_default() {
+	wire_check('int32range')
 }

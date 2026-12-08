@@ -47,7 +47,7 @@ pub fn (m &Nested) encoded_size() int {
 	if m.name != '' {
 		n += protobuf.len_field_len(1, m.name.len)
 	}
-	if m.num != 0 {
+	if i32(m.num) != 0 {
 		n += protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(m.num))
 	}
 	return n + m.pb_unknown.len
@@ -61,7 +61,7 @@ fn (m &Nested) pb_write(mut e protobuf.Encoder, _ []int, pb_from int) int {
 	if m.name != '' {
 		e.write_string_field(1, m.name)
 	}
-	if m.num != 0 {
+	if i32(m.num) != 0 {
 		e.write_int32_field(2, m.num)
 	}
 	e.write_raw(m.pb_unknown)
@@ -147,7 +147,7 @@ pub fn (m &Nested) json_value() !json2.Any {
 	if m.name != '' {
 		o['name'] = json2.Any(m.name)
 	}
-	if m.num != 0 {
+	if i32(m.num) != 0 {
 		o['num'] = json2.Any(i64(i32(m.num)))
 	}
 	return json2.Any(o)
@@ -227,7 +227,7 @@ pub mut:
 
 pub fn (m &Scalars) encoded_size() int {
 	mut n := 0
-	if m.a != 0 {
+	if i32(m.a) != 0 {
 		n += protobuf.tag_len(1) + protobuf.varint_len(protobuf.int32_wire(m.a))
 	}
 	if m.b != 0 {
@@ -239,7 +239,7 @@ pub fn (m &Scalars) encoded_size() int {
 	if m.d != 0 {
 		n += protobuf.tag_len(4) + protobuf.varint_len(m.d)
 	}
-	if m.e != 0 {
+	if i32(m.e) != 0 {
 		n += protobuf.tag_len(5) + protobuf.varint_len(protobuf.sint32_wire(m.e))
 	}
 	if m.f != 0 {
@@ -266,7 +266,7 @@ pub fn (m &Scalars) encoded_size() int {
 	if m.m != 0 {
 		n += protobuf.tag_len(13) + 8
 	}
-	if m.n != 0 {
+	if i32(m.n) != 0 {
 		n += protobuf.tag_len(14) + 4
 	}
 	if m.o != 0 {
@@ -335,7 +335,7 @@ pub fn (m &Scalars) encoded_size() int {
 
 fn (m &Scalars) pb_sizes(mut pb_sz []int) int {
 	mut n := 0
-	if m.a != 0 {
+	if i32(m.a) != 0 {
 		n += protobuf.tag_len(1) + protobuf.varint_len(protobuf.int32_wire(m.a))
 	}
 	if m.b != 0 {
@@ -347,7 +347,7 @@ fn (m &Scalars) pb_sizes(mut pb_sz []int) int {
 	if m.d != 0 {
 		n += protobuf.tag_len(4) + protobuf.varint_len(m.d)
 	}
-	if m.e != 0 {
+	if i32(m.e) != 0 {
 		n += protobuf.tag_len(5) + protobuf.varint_len(protobuf.sint32_wire(m.e))
 	}
 	if m.f != 0 {
@@ -374,7 +374,7 @@ fn (m &Scalars) pb_sizes(mut pb_sz []int) int {
 	if m.m != 0 {
 		n += protobuf.tag_len(13) + 8
 	}
-	if m.n != 0 {
+	if i32(m.n) != 0 {
 		n += protobuf.tag_len(14) + 4
 	}
 	if m.o != 0 {
@@ -472,7 +472,7 @@ fn (m &Scalars) pb_sizes(mut pb_sz []int) int {
 
 fn (m &Scalars) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
 	mut pb_at := pb_from
-	if m.a != 0 {
+	if i32(m.a) != 0 {
 		e.write_int32_field(1, m.a)
 	}
 	if m.b != 0 {
@@ -484,7 +484,7 @@ fn (m &Scalars) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
 	if m.d != 0 {
 		e.write_uint64_field(4, m.d)
 	}
-	if m.e != 0 {
+	if i32(m.e) != 0 {
 		e.write_sint32_field(5, m.e)
 	}
 	if m.f != 0 {
@@ -511,7 +511,7 @@ fn (m &Scalars) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
 	if m.m != 0 {
 		e.write_fixed64_field(13, m.m)
 	}
-	if m.n != 0 {
+	if i32(m.n) != 0 {
 		e.write_sfixed32_field(14, m.n)
 	}
 	if m.o != 0 {
@@ -1038,7 +1038,7 @@ pub fn Scalars.from_json(s string) !Scalars {
 
 pub fn (m &Scalars) json_value() !json2.Any {
 	mut o := map[string]json2.Any{}
-	if m.a != 0 {
+	if i32(m.a) != 0 {
 		o['a'] = json2.Any(i64(i32(m.a)))
 	}
 	if m.b != 0 {
@@ -1050,7 +1050,7 @@ pub fn (m &Scalars) json_value() !json2.Any {
 	if m.d != 0 {
 		o['d'] = protobuf.json_u64(m.d)
 	}
-	if m.e != 0 {
+	if i32(m.e) != 0 {
 		o['e'] = json2.Any(i64(i32(m.e)))
 	}
 	if m.f != 0 {
@@ -1077,7 +1077,7 @@ pub fn (m &Scalars) json_value() !json2.Any {
 	if m.m != 0 {
 		o['m'] = protobuf.json_u64(m.m)
 	}
-	if m.n != 0 {
+	if i32(m.n) != 0 {
 		o['n'] = json2.Any(i64(i32(m.n)))
 	}
 	if m.o != 0 {
@@ -1396,7 +1396,7 @@ pub fn (m &GoogleProtobuf_Timestamp) encoded_size() int {
 	if m.seconds != 0 {
 		n += protobuf.tag_len(1) + protobuf.varint_len(u64(m.seconds))
 	}
-	if m.nanos != 0 {
+	if i32(m.nanos) != 0 {
 		n += protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(m.nanos))
 	}
 	return n + m.pb_unknown.len
@@ -1410,7 +1410,7 @@ fn (m &GoogleProtobuf_Timestamp) pb_write(mut e protobuf.Encoder, _ []int, pb_fr
 	if m.seconds != 0 {
 		e.write_int64_field(1, m.seconds)
 	}
-	if m.nanos != 0 {
+	if i32(m.nanos) != 0 {
 		e.write_int32_field(2, m.nanos)
 	}
 	e.write_raw(m.pb_unknown)
