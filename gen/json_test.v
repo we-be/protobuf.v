@@ -223,3 +223,18 @@ fn test_json_duration_zero_fraction_roundtrip() ! {
 	}
 }')!
 }
+
+fn test_json_nullvalue_emission() ! {
+	json_program('import "google/protobuf/struct.proto"; message M { oneof choice { google.protobuf.NullValue nv = 1; int32 other = 2; } repeated google.protobuf.NullValue values = 3; }', 'fn main() {
+	m := M{choice: M_Nv{}, values: [.null_value]}
+	j := m.json() or { panic(err) }
+	assert j == \'{"nv":null,"values":[null]}\'
+}')!
+}
+
+fn test_json_nullvalue_input() ! {
+	json_program('import "google/protobuf/struct.proto"; message M { oneof choice { google.protobuf.NullValue nv = 1; int32 other = 2; } repeated google.protobuf.NullValue values = 3; }', 'fn main() {
+	m := M.from_json(\'{"nv":null,"values":[null,"NULL_VALUE",0]}\') or { panic(err) }
+	assert m.choice != none && m.values.len == 3
+}')!
+}

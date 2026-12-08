@@ -120,21 +120,30 @@ fn (g &Gen) json_field_parse(info FieldInfo, fld Field, ae string) string {
 fn (mut g Gen) emit_enum_json(mut b strings.Builder, vname string, e Enum) {
 	b.writeln('')
 	b.writeln('fn ${vname.to_lower()}_to_json(v ${vname}) json2.Any {')
-	b.writeln('\treturn match int(v) {')
-	// emit the canonical (first) name per number; aliases would duplicate arms
-	mut seen_out := map[int]bool{}
-	for val in e.values {
-		if val.number in seen_out {
-			continue
+	is_null := g.cur_file_pkg == 'google.protobuf' && e.name == 'NullValue'
+	if is_null {
+		b.writeln('\treturn json2.Any(json2.Null{})')
+		b.writeln('}')
+	} else {
+		b.writeln('\treturn match int(v) {')
+		// emit the canonical (first) name per number; aliases would duplicate arms
+		mut seen_out := map[int]bool{}
+		for val in e.values {
+			if val.number in seen_out {
+				continue
+			}
+			seen_out[val.number] = true
+			b.writeln("\t\t${val.number} { json2.Any('${val.name}') }")
 		}
-		seen_out[val.number] = true
-		b.writeln("\t\t${val.number} { json2.Any('${val.name}') }")
+		b.writeln('\t\telse { json2.Any(i64(i32(int(v)))) }')
+		b.writeln('\t}')
+		b.writeln('}')
 	}
-	b.writeln('\t\telse { json2.Any(i64(i32(int(v)))) }')
-	b.writeln('\t}')
-	b.writeln('}')
 	b.writeln('')
 	b.writeln('fn ${vname.to_lower()}_from_json(a json2.Any) !${vname} {')
+	if is_null {
+		b.writeln('\tif a is json2.Null { return unsafe { ${vname}(0) } }')
+	}
 	b.writeln('\tif a is string {')
 	b.writeln('\t\tmatch a {')
 	// every name (including aliases) parses back to its number
@@ -276,8 +285,10 @@ fn (mut g Gen) emit_json_field_in(mut b strings.Builder, scope []string, vname s
 	// JSON null means "leave at default" for every field EXCEPT a singular
 	// google.protobuf.Value, where null is a legitimate value (NullValue)
 	value_vn := g.vname_for('google.protobuf', [], 'Value')
-	is_singular := fld.oneof == '' && !fld.is_map && fld.label != .repeated
-	null_default := !(is_singular && info.kind == .message && info.vtype == value_vn)
+	null_vn := g.vname_for('google.protobuf', [], 'NullValue')
+	is_singular := !fld.is_map && fld.label != .repeated
+	null_default := !(is_singular && ((info.kind == .message && info.vtype == value_vn)
+		|| (info.kind == .enum_ && info.vtype == null_vn)))
 	if null_default {
 		b.writeln('\t\t\t\tif jv !is json2.Null {')
 	}
