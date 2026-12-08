@@ -293,3 +293,28 @@ message Span {
 	assert res.exit_code == 0, res.output
 	assert res.output.contains('WKT TIME OK'), res.output
 }
+
+fn test_import_parent_traversal_rejected() ! {
+	dir := os.join_path(os.temp_dir(), 'vpbgen_parent_${os.getpid()}')
+	defer { os.rmdir_all(dir) or {} }
+	write_protos(dir, {
+		'root/a.proto':    'syntax = "proto3"; import "../outside/b.proto";'
+		'outside/b.proto': 'syntax = "proto3"; message B {}'
+	})!
+	if _ := load(os.join_path(dir, 'root/a.proto'), LoadOpts{ paths: [os.join_path(dir, 'root')] }) {
+		assert false, 'import escaped its search root'
+	}
+}
+
+fn test_import_symlink_escape_rejected() ! {
+	dir := os.join_path(os.temp_dir(), 'vpbgen_symlink_${os.getpid()}')
+	defer { os.rmdir_all(dir) or {} }
+	write_protos(dir, {
+		'root/a.proto':    'syntax = "proto3"; import "link/b.proto";'
+		'outside/b.proto': 'syntax = "proto3"; message B {}'
+	})!
+	os.symlink(os.join_path(dir, 'outside'), os.join_path(dir, 'root/link'))!
+	if _ := load(os.join_path(dir, 'root/a.proto'), LoadOpts{}) {
+		assert false, 'symlink escaped its search root'
+	}
+}

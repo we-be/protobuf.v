@@ -60,12 +60,20 @@ fn (mut l Loader) load_file(canon string, display string) ! {
 }
 
 fn (mut l Loader) load_import(imp string) ! {
+	if os.is_abs_path(imp) || imp.contains('\\') || imp.split('/').any(it in ['', '.', '..']) {
+		return error('invalid import path `${imp}`')
+	}
 	mut dirs := l.opts.paths.clone()
 	dirs << l.root_dir
 	for dir in dirs {
 		p := os.join_path(dir, imp)
 		if os.exists(p) {
-			l.load_file(os.real_path(p), imp)!
+			canon := os.real_path(p)
+			root := os.real_path(dir).trim_right(os.path_separator) + os.path_separator
+			if !canon.starts_with(root) {
+				return error('import `${imp}` escapes search path `${dir}`')
+			}
+			l.load_file(canon, imp)!
 			return
 		}
 	}
