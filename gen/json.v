@@ -60,11 +60,13 @@ fn json_map_key_emit(key_typ string) string {
 fn json_map_key_parse(key_typ string) string {
 	return match key_typ {
 		'string' { 'mk' }
-		'bool' { "if mk == 'true' { 1 } else { 0 }" }
-		'int32', 'sint32', 'sfixed32' { 'int(protobuf.json_key_i64(mk)!)' }
-		'int64', 'sint64', 'sfixed64' { 'protobuf.json_key_i64(mk)!' }
-		'uint32', 'fixed32' { 'u32(protobuf.json_key_u64(mk)!)' }
-		'uint64', 'fixed64' { 'protobuf.json_key_u64(mk)!' }
+		'bool' { 'if protobuf.json_key_bool(mk)! { 1 } else { 0 }' }
+		'int32', 'sint32', 'sfixed32' {
+			'protobuf.json_int32v(json2.Any(protobuf.json_map_key_i64(mk)!))!'
+		}
+		'int64', 'sint64', 'sfixed64' { 'protobuf.json_map_key_i64(mk)!' }
+		'uint32', 'fixed32' { 'protobuf.json_uint32v(json2.Any(protobuf.json_map_key_u64(mk)!))!' }
+		'uint64', 'fixed64' { 'protobuf.json_map_key_u64(mk)!' }
 		else { '' }
 	}
 }
@@ -147,7 +149,7 @@ fn (mut g Gen) emit_enum_json(mut b strings.Builder, vname string, e Enum) {
 	b.writeln("\t\t\telse { return error('protojson: unknown value `\${a}` for ${vname}') }")
 	b.writeln('\t\t}')
 	b.writeln('\t}')
-	b.writeln('\treturn unsafe { ${vname}(int(protobuf.json_intv(a)!)) }')
+	b.writeln('\treturn unsafe { ${vname}(protobuf.json_int32v(a)!) }')
 	b.writeln('}')
 }
 
@@ -234,8 +236,7 @@ fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname 
 		b.writeln('\t\t${name}_ks.sort()')
 		b.writeln('\t\tfor k in ${name}_ks {')
 		b.writeln('\t\t\tv := m.${name}[k]')
-		b.writeln('\t\t\t${name}_o[${json_map_key_emit(fld.key_typ)}] = ${g.json_field_emit(info,
-			fld, 'v')}')
+		b.writeln('\t\t\t${name}_o[${json_map_key_emit(fld.key_typ)}] = ${g.json_field_emit(info, fld, 'v')}')
 		b.writeln('\t\t}')
 		b.writeln("\t\to['${jn}'] = json2.Any(${name}_o)")
 		b.writeln('\t}')
@@ -296,8 +297,7 @@ fn (mut g Gen) emit_json_field_in(mut b strings.Builder, scope []string, vname s
 		b.writeln('\t\t\t\t}')
 	} else if fld.is_map {
 		b.writeln('\t\t\t\tfor mk, mv in protobuf.json_object(jv)! {')
-		b.writeln('\t\t\t\t\tm.${name}[${json_map_key_parse(fld.key_typ)}] = ${g.json_field_parse(info,
-			fld, 'mv')}')
+		b.writeln('\t\t\t\t\tm.${name}[${json_map_key_parse(fld.key_typ)}] = ${g.json_field_parse(info, fld, 'mv')}')
 		b.writeln('\t\t\t\t}')
 	} else if fld.label == .repeated {
 		b.writeln('\t\t\t\tfor it in protobuf.json_array(jv)! {')
@@ -521,7 +521,7 @@ fn (mut g Gen) emit_wkt_json(mut b strings.Builder, vname string, name string) {
 			b.writeln('\t\t\t}')
 			b.writeln('\t\t}')
 			b.writeln('\t}')
-			b.writeln('\treturn json2.Any(json2.Null{})')
+			b.writeln("\treturn error('protojson: google.protobuf.Value has no kind set')")
 			b.writeln('}')
 			b.writeln('')
 			b.writeln('pub fn ${vname}.from_json_value(a json2.Any) !${vname} {')

@@ -616,6 +616,36 @@ pub fn json_key_u64(k string) !u64 {
 	return v
 }
 
+// Map keys use integer syntax, unlike scalar values with decimal/exponent forms.
+fn json_map_integer_text(k string, signed bool) !string {
+	mut body := k
+	neg := body.starts_with('-')
+	if body.starts_with('+') || (signed && neg) { body = body[1..] }
+	if body == '' { return error('protojson: empty integer key') }
+	for c in body {
+		if c < `0` || c > `9` { return error('protojson: invalid integer key') }
+	}
+	digits := body.trim_left('0')
+	if digits == '' { return '0' }
+	return if neg { '-' + digits } else { digits }
+}
+
+pub fn json_map_key_i64(k string) !i64 {
+	return json_key_i64(json_map_integer_text(k, true)!)
+}
+
+pub fn json_map_key_u64(k string) !u64 {
+	return json_key_u64(json_map_integer_text(k, false)!)
+}
+
+pub fn json_key_bool(k string) !bool {
+	return match k {
+		'true' { true }
+		'false' { false }
+		else { return error('protojson: invalid bool key') }
+	}
+}
+
 // emission: 64-bit ints are JSON strings (JS numbers lose precision),
 // non-finite floats are the spec's string spellings
 pub fn json_i64(v i64) json2.Any {

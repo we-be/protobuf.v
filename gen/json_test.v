@@ -151,3 +151,56 @@ fn main() {
 	assert res.exit_code == 0, res.output
 	assert res.output.contains('JSON OK'), res.output
 }
+
+fn json_program(schema string, program string) ! {
+	dir := os.join_path(os.temp_dir(), 'vpbgen_json_check_${os.getpid()}')
+	defer { os.rmdir_all(dir) or {} }
+	os.mkdir_all(dir)!
+	os.write_file(os.join_path(dir, 'j.proto'), 'syntax = "proto3";\n' + schema)!
+	fs := load(os.join_path(dir, 'j.proto'), LoadOpts{})!
+	os.write_file(os.join_path(dir, 'j_pb.v'), generate_set(fs, GenOpts{ json: true })!)!
+	os.write_file(os.join_path(dir, 'main.v'), program)!
+	vexe := os.getenv_opt('VEXE') or { 'v' }
+	res := os.exec([vexe, 'run', dir])
+	assert res.exit_code == 0, res.output
+}
+
+fn test_json_map_key_ranges() ! {
+	json_program('message M { map<int32,int32> si = 1; map<uint32,int32> ui = 2; }', 'fn main() {
+	for s in [\'{"si":{"2147483648":1}}\', \'{"si":{"-2147483649":1}}\', \'{"ui":{"4294967296":1}}\'] {
+		if _ := M.from_json(s) { assert false, s }
+	}
+}')!
+}
+
+fn test_json_bool_map_keys() ! {
+	json_program('message M { map<bool,int32> flags = 1; }', 'fn main() {
+	if _ := M.from_json(\'{"flags":{"other":1}}\') { assert false }
+	m := M.from_json(\'{"flags":{"true":1,"false":2}}\') or { panic(err) }
+	assert m.flags[1] == 1 && m.flags[0] == 2
+}')!
+}
+
+fn test_json_enum_number_range() ! {
+	json_program('enum Mood { ZERO = 0; } message M { Mood e = 1; }', 'fn main() {
+	for s in [\'{"e":2147483648}\', \'{"e":-2147483649}\'] {
+		if _ := M.from_json(s) { assert false, s }
+	}
+}')!
+}
+
+fn test_json_integer_map_spellings() ! {
+	json_program('message M { map<int64,int32> keys = 1; int64 n = 2; }', 'fn main() {
+	for s in [\'{"keys":{"1e2":1}}\', \'{"keys":{"1.0":1}}\'] {
+		if _ := M.from_json(s) { assert false, s }
+	}
+	m := M.from_json(\'{"keys":{"+1":1,"02":2},"n":"-0"}\') or { panic(err) }
+	assert m.keys[1] == 1 && m.keys[2] == 2 && m.n == 0
+}')!
+}
+
+fn test_json_value_requires_kind() ! {
+	json_program('import "google/protobuf/struct.proto"; message M { google.protobuf.Value v = 1; }', 'fn main() {
+	if _ := (M{v: GoogleProtobuf_Value{}}).json() { assert false }
+}')!
+}
