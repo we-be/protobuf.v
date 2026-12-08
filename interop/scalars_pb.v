@@ -32,7 +32,7 @@ fn color_from_json(a json2.Any) !Color {
 			else { return error('protojson: unknown value `${a}` for Color') }
 		}
 	}
-	return unsafe { Color(int(protobuf.json_intv(a)!)) }
+	return unsafe { Color(protobuf.json_int32v(a)!) }
 }
 
 pub struct Nested {
@@ -143,13 +143,20 @@ pub fn (m &Nested) json() !string {
 }
 
 pub fn Nested.from_json(s string) !Nested {
-	return Nested.from_json_value(protobuf.json_parse(s)!)
+	return Nested.from_json_value(protobuf.json_parse_exact(s)!)
 }
 
 pub fn (m &Nested) json_value() !json2.Any {
+	return m.json_value_d(0)
+}
+
+fn (m &Nested) json_value_d(depth int) !json2.Any {
+	if depth > protobuf.json_max_depth {
+		return error('protojson: output nesting limit exceeded')
+	}
 	mut o := map[string]json2.Any{}
 	if m.name != '' {
-		o['name'] = json2.Any(m.name)
+		o['name'] = protobuf.json_str_out(m.name)!
 	}
 	if i32(m.num) != 0 {
 		o['num'] = json2.Any(i64(i32(m.num)))
@@ -160,14 +167,23 @@ pub fn (m &Nested) json_value() !json2.Any {
 pub fn Nested.from_json_value(a json2.Any) !Nested {
 	obj := protobuf.json_object(a)!
 	mut m := Nested{}
+	mut seen := []bool{len: 2}
 	for jk, jv in obj {
 		match jk {
 			'name' {
+				if seen[0] {
+					return error('protojson: duplicate field name')
+				}
+				seen[0] = true
 				if jv !is json2.Null {
 					m.name = protobuf.json_stringv(jv)!
 				}
 			}
 			'num' {
+				if seen[1] {
+					return error('protojson: duplicate field num')
+				}
+				seen[1] = true
 				if jv !is json2.Null {
 					m.num = protobuf.json_int32v(jv)!
 				}
@@ -1041,10 +1057,17 @@ pub fn (m &Scalars) json() !string {
 }
 
 pub fn Scalars.from_json(s string) !Scalars {
-	return Scalars.from_json_value(protobuf.json_parse(s)!)
+	return Scalars.from_json_value(protobuf.json_parse_exact(s)!)
 }
 
 pub fn (m &Scalars) json_value() !json2.Any {
+	return m.json_value_d(0)
+}
+
+fn (m &Scalars) json_value_d(depth int) !json2.Any {
+	if depth > protobuf.json_max_depth {
+		return error('protojson: output nesting limit exceeded')
+	}
 	mut o := map[string]json2.Any{}
 	if i32(m.a) != 0 {
 		o['a'] = json2.Any(i64(i32(m.a)))
@@ -1068,7 +1091,7 @@ pub fn (m &Scalars) json_value() !json2.Any {
 		o['g'] = json2.Any(m.g)
 	}
 	if m.h != '' {
-		o['h'] = json2.Any(m.h)
+		o['h'] = protobuf.json_str_out(m.h)!
 	}
 	if m.i.len > 0 {
 		o['i'] = protobuf.json_b64(m.i)
@@ -1104,17 +1127,17 @@ pub fn (m &Scalars) json_value() !json2.Any {
 	if m.rs.len > 0 {
 		mut rs_a := []json2.Any{cap: m.rs.len}
 		for v in m.rs {
-			rs_a << json2.Any(v)
+			rs_a << protobuf.json_str_out(v)!
 		}
 		o['rs'] = json2.Any(rs_a)
 	}
 	if nested := m.nested {
-		o['nested'] = nested.json_value()!
+		o['nested'] = nested.json_value_d(depth + 1)!
 	}
 	if m.rn.len > 0 {
 		mut rn_a := []json2.Any{cap: m.rn.len}
 		for v in m.rn {
-			rn_a << v.json_value()!
+			rn_a << v.json_value_d(depth + 1)!
 		}
 		o['rn'] = json2.Any(rn_a)
 	}
@@ -1134,7 +1157,7 @@ pub fn (m &Scalars) json_value() !json2.Any {
 		ms_ks.sort()
 		for k in ms_ks {
 			v := m.ms[k]
-			ms_o[k] = json2.Any(v)
+			ms_o[protobuf.json_stringv(protobuf.json_str_out(k)!)!] = protobuf.json_str_out(v)!
 		}
 		o['ms'] = json2.Any(ms_o)
 	}
@@ -1144,7 +1167,7 @@ pub fn (m &Scalars) json_value() !json2.Any {
 		mn_ks.sort()
 		for k in mn_ks {
 			v := m.mn[k]
-			mn_o[k] = v.json_value()!
+			mn_o[protobuf.json_stringv(protobuf.json_str_out(k)!)!] = v.json_value_d(depth + 1)!
 		}
 		o['mn'] = json2.Any(mn_o)
 	}
@@ -1175,22 +1198,22 @@ pub fn (m &Scalars) json_value() !json2.Any {
 	}
 	if ov := m.choice {
 		if ov is Scalars_Cs {
-			o['cs'] = json2.Any(ov.value)
+			o['cs'] = protobuf.json_str_out(ov.value)!
 		}
 	}
 	if ov := m.choice {
 		if ov is Scalars_Cn {
-			o['cn'] = ov.value.json_value()!
+			o['cn'] = ov.value.json_value_d(depth + 1)!
 		}
 	}
 	if ts := m.ts {
-		o['ts'] = ts.json_value()!
+		o['ts'] = ts.json_value_d(depth + 1)!
 	}
 	if m.renamed_field != '' {
-		o['customName'] = json2.Any(m.renamed_field)
+		o['customName'] = protobuf.json_str_out(m.renamed_field)!
 	}
 	if packed := m.packed {
-		o['packed'] = packed.json_value()!
+		o['packed'] = packed.json_value_d(depth + 1)!
 	}
 	return json2.Any(o)
 }
@@ -1198,89 +1221,158 @@ pub fn (m &Scalars) json_value() !json2.Any {
 pub fn Scalars.from_json_value(a json2.Any) !Scalars {
 	obj := protobuf.json_object(a)!
 	mut m := Scalars{}
+	mut seen := []bool{len: 31}
 	for jk, jv in obj {
 		match jk {
 			'a' {
+				if seen[0] {
+					return error('protojson: duplicate field a')
+				}
+				seen[0] = true
 				if jv !is json2.Null {
 					m.a = protobuf.json_int32v(jv)!
 				}
 			}
 			'b' {
+				if seen[1] {
+					return error('protojson: duplicate field b')
+				}
+				seen[1] = true
 				if jv !is json2.Null {
 					m.b = protobuf.json_intv(jv)!
 				}
 			}
 			'c' {
+				if seen[2] {
+					return error('protojson: duplicate field c')
+				}
+				seen[2] = true
 				if jv !is json2.Null {
 					m.c = protobuf.json_uint32v(jv)!
 				}
 			}
 			'd' {
+				if seen[3] {
+					return error('protojson: duplicate field d')
+				}
+				seen[3] = true
 				if jv !is json2.Null {
 					m.d = protobuf.json_uintv(jv)!
 				}
 			}
 			'e' {
+				if seen[4] {
+					return error('protojson: duplicate field e')
+				}
+				seen[4] = true
 				if jv !is json2.Null {
 					m.e = protobuf.json_int32v(jv)!
 				}
 			}
 			'f' {
+				if seen[5] {
+					return error('protojson: duplicate field f')
+				}
+				seen[5] = true
 				if jv !is json2.Null {
 					m.f = protobuf.json_intv(jv)!
 				}
 			}
 			'g' {
+				if seen[6] {
+					return error('protojson: duplicate field g')
+				}
+				seen[6] = true
 				if jv !is json2.Null {
 					m.g = protobuf.json_boolv(jv)!
 				}
 			}
 			'h' {
+				if seen[7] {
+					return error('protojson: duplicate field h')
+				}
+				seen[7] = true
 				if jv !is json2.Null {
 					m.h = protobuf.json_stringv(jv)!
 				}
 			}
 			'i' {
+				if seen[8] {
+					return error('protojson: duplicate field i')
+				}
+				seen[8] = true
 				if jv !is json2.Null {
 					m.i = protobuf.json_bytesv(jv)!
 				}
 			}
 			'j' {
+				if seen[9] {
+					return error('protojson: duplicate field j')
+				}
+				seen[9] = true
 				if jv !is json2.Null {
 					m.j = protobuf.json_f32v(jv)!
 				}
 			}
 			'k' {
+				if seen[10] {
+					return error('protojson: duplicate field k')
+				}
+				seen[10] = true
 				if jv !is json2.Null {
 					m.k = protobuf.json_f64v(jv)!
 				}
 			}
 			'l' {
+				if seen[11] {
+					return error('protojson: duplicate field l')
+				}
+				seen[11] = true
 				if jv !is json2.Null {
 					m.l = protobuf.json_uint32v(jv)!
 				}
 			}
 			'm' {
+				if seen[12] {
+					return error('protojson: duplicate field m')
+				}
+				seen[12] = true
 				if jv !is json2.Null {
 					m.m = protobuf.json_uintv(jv)!
 				}
 			}
 			'n' {
+				if seen[13] {
+					return error('protojson: duplicate field n')
+				}
+				seen[13] = true
 				if jv !is json2.Null {
 					m.n = protobuf.json_int32v(jv)!
 				}
 			}
 			'o' {
+				if seen[14] {
+					return error('protojson: duplicate field o')
+				}
+				seen[14] = true
 				if jv !is json2.Null {
 					m.o = protobuf.json_intv(jv)!
 				}
 			}
 			'p' {
+				if seen[15] {
+					return error('protojson: duplicate field p')
+				}
+				seen[15] = true
 				if jv !is json2.Null {
 					m.p = color_from_json(jv)!
 				}
 			}
 			'rp' {
+				if seen[16] {
+					return error('protojson: duplicate field rp')
+				}
+				seen[16] = true
 				if jv !is json2.Null {
 					for it in protobuf.json_array(jv)! {
 						m.rp << protobuf.json_int32v(it)!
@@ -1288,6 +1380,10 @@ pub fn Scalars.from_json_value(a json2.Any) !Scalars {
 				}
 			}
 			'rs' {
+				if seen[17] {
+					return error('protojson: duplicate field rs')
+				}
+				seen[17] = true
 				if jv !is json2.Null {
 					for it in protobuf.json_array(jv)! {
 						m.rs << protobuf.json_stringv(it)!
@@ -1295,11 +1391,19 @@ pub fn Scalars.from_json_value(a json2.Any) !Scalars {
 				}
 			}
 			'nested' {
+				if seen[18] {
+					return error('protojson: duplicate field nested')
+				}
+				seen[18] = true
 				if jv !is json2.Null {
 					m.nested = Nested.from_json_value(jv)!
 				}
 			}
 			'rn' {
+				if seen[19] {
+					return error('protojson: duplicate field rn')
+				}
+				seen[19] = true
 				if jv !is json2.Null {
 					for it in protobuf.json_array(jv)! {
 						m.rn << Nested.from_json_value(it)!
@@ -1307,41 +1411,85 @@ pub fn Scalars.from_json_value(a json2.Any) !Scalars {
 				}
 			}
 			'mi' {
+				if seen[20] {
+					return error('protojson: duplicate field mi')
+				}
+				seen[20] = true
 				if jv !is json2.Null {
 					for mk, mv in protobuf.json_object(jv)! {
-						m.mi[int(protobuf.json_key_i64(mk)!)] = protobuf.json_int32v(mv)!
+						json_key := protobuf.json_int32v(json2.Any(protobuf.json_map_key_i64(mk)!))!
+						if json_key in m.mi {
+							return error('protojson: duplicate map key')
+						}
+						m.mi[json_key] = protobuf.json_int32v(mv)!
 					}
 				}
 			}
 			'ms' {
+				if seen[21] {
+					return error('protojson: duplicate field ms')
+				}
+				seen[21] = true
 				if jv !is json2.Null {
 					for mk, mv in protobuf.json_object(jv)! {
-						m.ms[mk] = protobuf.json_stringv(mv)!
+						json_key := mk
+						if json_key in m.ms {
+							return error('protojson: duplicate map key')
+						}
+						m.ms[json_key] = protobuf.json_stringv(mv)!
 					}
 				}
 			}
 			'mn' {
+				if seen[22] {
+					return error('protojson: duplicate field mn')
+				}
+				seen[22] = true
 				if jv !is json2.Null {
 					for mk, mv in protobuf.json_object(jv)! {
-						m.mn[mk] = Nested.from_json_value(mv)!
+						json_key := mk
+						if json_key in m.mn {
+							return error('protojson: duplicate map key')
+						}
+						m.mn[json_key] = Nested.from_json_value(mv)!
 					}
 				}
 			}
 			'mc' {
+				if seen[23] {
+					return error('protojson: duplicate field mc')
+				}
+				seen[23] = true
 				if jv !is json2.Null {
 					for mk, mv in protobuf.json_object(jv)! {
-						m.mc[u32(protobuf.json_key_u64(mk)!)] = color_from_json(mv)!
+						json_key := protobuf.json_uint32v(json2.Any(protobuf.json_map_key_u64(mk)!))!
+						if json_key in m.mc {
+							return error('protojson: duplicate map key')
+						}
+						m.mc[json_key] = color_from_json(mv)!
 					}
 				}
 			}
 			'mb' {
+				if seen[24] {
+					return error('protojson: duplicate field mb')
+				}
+				seen[24] = true
 				if jv !is json2.Null {
 					for mk, mv in protobuf.json_object(jv)! {
-						m.mb[protobuf.json_key_i64(mk)!] = protobuf.json_boolv(mv)!
+						json_key := protobuf.json_map_key_i64(mk)!
+						if json_key in m.mb {
+							return error('protojson: duplicate map key')
+						}
+						m.mb[json_key] = protobuf.json_boolv(mv)!
 					}
 				}
 			}
 			'ci' {
+				if seen[25] {
+					return error('protojson: duplicate field ci')
+				}
+				seen[25] = true
 				if jv !is json2.Null {
 					if m.choice != none {
 						return error('protojson: multiple values for oneof choice')
@@ -1352,6 +1500,10 @@ pub fn Scalars.from_json_value(a json2.Any) !Scalars {
 				}
 			}
 			'cs' {
+				if seen[26] {
+					return error('protojson: duplicate field cs')
+				}
+				seen[26] = true
 				if jv !is json2.Null {
 					if m.choice != none {
 						return error('protojson: multiple values for oneof choice')
@@ -1362,6 +1514,10 @@ pub fn Scalars.from_json_value(a json2.Any) !Scalars {
 				}
 			}
 			'cn' {
+				if seen[27] {
+					return error('protojson: duplicate field cn')
+				}
+				seen[27] = true
 				if jv !is json2.Null {
 					if m.choice != none {
 						return error('protojson: multiple values for oneof choice')
@@ -1372,16 +1528,28 @@ pub fn Scalars.from_json_value(a json2.Any) !Scalars {
 				}
 			}
 			'ts' {
+				if seen[28] {
+					return error('protojson: duplicate field ts')
+				}
+				seen[28] = true
 				if jv !is json2.Null {
 					m.ts = GoogleProtobuf_Timestamp.from_json_value(jv)!
 				}
 			}
 			'customName', 'renamed_field' {
+				if seen[29] {
+					return error('protojson: duplicate field renamed_field')
+				}
+				seen[29] = true
 				if jv !is json2.Null {
 					m.renamed_field = protobuf.json_stringv(jv)!
 				}
 			}
 			'packed' {
+				if seen[30] {
+					return error('protojson: duplicate field packed')
+				}
+				seen[30] = true
 				if jv !is json2.Null {
 					m.packed = GoogleProtobuf_Any.from_json_value(jv)!
 				}
@@ -1518,11 +1686,18 @@ pub fn (m &GoogleProtobuf_Timestamp) json() !string {
 }
 
 pub fn GoogleProtobuf_Timestamp.from_json(s string) !GoogleProtobuf_Timestamp {
-	return GoogleProtobuf_Timestamp.from_json_value(protobuf.json_parse(s)!)
+	return GoogleProtobuf_Timestamp.from_json_value(protobuf.json_parse_exact(s)!)
+}
+
+pub fn (m &GoogleProtobuf_Timestamp) json_value() !json2.Any {
+	return m.json_value_d(0)
 }
 
 // canonical JSON form: RFC 3339 in UTC
-pub fn (m &GoogleProtobuf_Timestamp) json_value() !json2.Any {
+fn (m &GoogleProtobuf_Timestamp) json_value_d(depth int) !json2.Any {
+	if depth > protobuf.json_max_depth {
+		return error('protojson: output nesting limit exceeded')
+	}
 	// protojson range: 0001-01-01T00:00:00Z .. 9999-12-31T23:59:59.999999999Z
 	if m.seconds < -62135596800 || m.seconds > 253402300799 || m.nanos < 0 || m.nanos > 999999999 {
 		return error('protojson: timestamp out of range')
@@ -1663,26 +1838,30 @@ pub fn (m &GoogleProtobuf_Any) json() !string {
 }
 
 pub fn GoogleProtobuf_Any.from_json(s string) !GoogleProtobuf_Any {
-	return GoogleProtobuf_Any.from_json_value(protobuf.json_parse(s)!)
+	return GoogleProtobuf_Any.from_json_value(protobuf.json_parse_exact(s)!)
+}
+
+pub fn (m &GoogleProtobuf_Any) json_value() !json2.Any {
+	return m.json_value_d(0)
 }
 
 // canonical JSON: {"@type": url, ...fields} for normal messages,
 // {"@type": url, "value": <form>} for value-wrapped WKTs. Uses the
-// generated fileset resolver; unresolvable types degrade to a raw
-// base64 form rather than erroring (json_value cannot fail).
-pub fn (m &GoogleProtobuf_Any) json_value() !json2.Any {
+// generated fileset resolver; corrupt or unresolvable payloads error.
+fn (m &GoogleProtobuf_Any) json_value_d(depth int) !json2.Any {
+	if depth > protobuf.json_max_depth {
+		return error('protojson: output nesting limit exceeded')
+	}
+	if depth > protobuf.json_max_any_depth {
+		return error('protojson: Any output nesting limit exceeded')
+	}
 	if m.type_url == '' {
 		return json2.Any(map[string]json2.Any{})
 	}
 	name := m.type_url.all_after_last('/')
-	inner, wrapped := pb_any_to_json(name, m.value) or {
-		mut raw := map[string]json2.Any{}
-		raw['@type'] = json2.Any(m.type_url)
-		raw['value'] = protobuf.json_b64(m.value)
-		return json2.Any(raw)
-	}
+	inner, wrapped := pb_any_to_json(name, m.value, depth + 1)!
 	mut o := map[string]json2.Any{}
-	o['@type'] = json2.Any(m.type_url)
+	o['@type'] = protobuf.json_str_out(m.type_url)!
 	if wrapped {
 		o['value'] = inner
 	} else if inner is map[string]json2.Any {
@@ -1710,19 +1889,19 @@ pub fn GoogleProtobuf_Any.from_json_value(a json2.Any) !GoogleProtobuf_Any {
 	}
 }
 
-fn pb_any_to_json(pb_name string, pb_value []u8) !(json2.Any, bool) {
+fn pb_any_to_json(pb_name string, pb_value []u8, depth int) !(json2.Any, bool) {
 	match pb_name {
 		'Nested' {
-			return Nested.decode(pb_value)!.json_value()!, false
+			return Nested.decode(pb_value)!.json_value_d(depth)!, false
 		}
 		'Scalars' {
-			return Scalars.decode(pb_value)!.json_value()!, false
+			return Scalars.decode(pb_value)!.json_value_d(depth)!, false
 		}
 		'google.protobuf.Timestamp' {
-			return GoogleProtobuf_Timestamp.decode(pb_value)!.json_value()!, true
+			return GoogleProtobuf_Timestamp.decode(pb_value)!.json_value_d(depth)!, true
 		}
 		'google.protobuf.Any' {
-			return GoogleProtobuf_Any.decode(pb_value)!.json_value()!, true
+			return GoogleProtobuf_Any.decode(pb_value)!.json_value_d(depth)!, true
 		}
 		else { return error('protojson: unresolvable Any type `${pb_name}`') }
 	}
