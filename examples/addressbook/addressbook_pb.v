@@ -135,6 +135,13 @@ fn (mut m Person) pb_merge(buf []u8, depth int) ! {
 			}
 			4 {
 				if wt == .len_delim {
+					if m.phones.len == m.phones.cap {
+						if m.phones.cap == 0 {
+							m.phones = []Person_PhoneNumber{cap: d.run_len(4)}
+						} else {
+							m.phones.ensure_cap(m.phones.len + d.run_len(4))
+						}
+					}
 					mut phones_v := Person_PhoneNumber{}
 					phones_v.pb_merge(d.read_view()!, depth + 1)!
 					m.phones << phones_v
@@ -313,6 +320,13 @@ fn (mut m AddressBook) pb_merge(buf []u8, depth int) ! {
 		match field {
 			1 {
 				if wt == .len_delim {
+					if m.people.len == m.people.cap {
+						if m.people.cap == 0 {
+							m.people = []Person{cap: d.run_len(1)}
+						} else {
+							m.people.ensure_cap(m.people.len + d.run_len(1))
+						}
+					}
 					mut people_v := Person{}
 					people_v.pb_merge(d.read_view()!, depth + 1)!
 					m.people << people_v

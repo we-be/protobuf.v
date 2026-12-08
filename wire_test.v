@@ -452,3 +452,29 @@ fn test_negative_pos_is_refused() {
 		assert false, 'read_fixed32'
 	}
 }
+
+fn test_run_len_counts_the_adjacent_elements() {
+	// field 4 three times, then field 5; the first tag is already consumed
+	buf := [u8(0x01), 0x09, 0x22, 0x00, 0x22, 0x02, 0x08, 0x01, 0x2a, 0x00]
+	assert Decoder{
+		buf: buf
+	}.run_len(4) == 3
+	// an element that overruns the buffer ends the count
+	assert Decoder{
+		buf: [u8(0x00), 0x22, 0x05, 0x01]
+	}.run_len(4) == 1
+	// field 16 has a two-byte tag
+	assert Decoder{
+		buf: [u8(0x00), 0x82, 0x01, 0x00]
+	}.run_len(16) == 2
+	assert Decoder{
+		buf: [u8(0x00)]
+		pos: -1
+	}.run_len(4) == 0
+	assert Decoder{}.run_len(4) == 0
+}
+
+fn test_varint_count() {
+	assert varint_count([u8(0x01), 0x80, 0x01, 0xff, 0xff, 0x03]) == 3
+	assert varint_count([]u8{}) == 0
+}

@@ -135,6 +135,69 @@ pub fn (mut d Decoder) read_view() ![]u8 {
 	return d.buf[start..d.pos]
 }
 
+// run_len counts the length-delimited fields numbered `field` that sit back
+// to back from here, the one whose tag was just read included, without
+// consuming input. Encoders write a repeated field as one run, so generated
+// decode reserves the whole run before appending to it instead of regrowing
+// the array as it goes. An element that does not fit ends the count; the
+// decode that follows reports it.
+@[direct_array_access]
+pub fn (d &Decoder) run_len(field u32) int {
+	tag := (u64(field) << 3) | 2
+	mut p := d.pos
+	mut n := 0
+	for {
+		mut len := u64(0)
+		mut shift := u32(0)
+		for {
+			if u64(p) >= u64(d.buf.len) || shift > 63 {
+				return n
+			}
+			b := d.buf[p]
+			p++
+			len |= u64(b & 0x7f) << shift
+			if b & 0x80 == 0 {
+				break
+			}
+			shift += 7
+		}
+		if len > u64(d.buf.len - p) {
+			return n
+		}
+		p += int(len)
+		n++
+		mut t := u64(0)
+		shift = 0
+		for {
+			if u64(p) >= u64(d.buf.len) || shift > 28 {
+				return n
+			}
+			b := d.buf[p]
+			p++
+			t |= u64(b & 0x7f) << shift
+			if b & 0x80 == 0 {
+				break
+			}
+			shift += 7
+		}
+		if t != tag {
+			return n
+		}
+	}
+	return n
+}
+
+// varint_count is the number of varints in a packed payload: one per byte
+// without the continuation bit.
+@[direct_array_access]
+pub fn varint_count(b []u8) int {
+	mut n := 0
+	for i in 0 .. b.len {
+		n += int(b[i] >> 7 ^ 1)
+	}
+	return n
+}
+
 // proto3 strings must be UTF-8. protobuf-go and protoc refuse anything else,
 // so passing it through would let two parsers disagree on the same bytes.
 pub fn (mut d Decoder) read_string() !string {
@@ -144,6 +207,17 @@ pub fn (mut d Decoder) read_string() !string {
 	}
 	// bytestr copies, so the view never escapes
 	return v.bytestr()
+}
+
+// read_string_view is read_string without the copy: the string aliases the
+// decoder's buffer, so it must not outlive it. Generated code reads a map key
+// this way, because the map makes its own copy of a key it stores.
+pub fn (mut d Decoder) read_string_view() !string {
+	v := d.read_view()!
+	if !valid_utf8(v) {
+		return error('string field contains invalid UTF-8')
+	}
+	return unsafe { tos(v.data, v.len) }
 }
 
 // strings are mostly ASCII: clear eight bytes per branch, and hand only what

@@ -795,6 +795,11 @@ fn (mut m Scalars) pb_merge(buf []u8, depth int) ! {
 					mut sub := protobuf.Decoder{
 						buf: d.read_view()!
 					}
+					if m.rp.cap == 0 {
+						m.rp = []int{cap: protobuf.varint_count(sub.buf)}
+					} else {
+						m.rp.ensure_cap(m.rp.len + protobuf.varint_count(sub.buf))
+					}
 					for sub.more() {
 						m.rp << sub.read_int32()!
 					}
@@ -807,6 +812,13 @@ fn (mut m Scalars) pb_merge(buf []u8, depth int) ! {
 			}
 			18 {
 				if wt == .len_delim {
+					if m.rs.len == m.rs.cap {
+						if m.rs.cap == 0 {
+							m.rs = []string{cap: d.run_len(18)}
+						} else {
+							m.rs.ensure_cap(m.rs.len + d.run_len(18))
+						}
+					}
 					m.rs << d.read_string()!
 					continue
 				}
@@ -821,6 +833,13 @@ fn (mut m Scalars) pb_merge(buf []u8, depth int) ! {
 			}
 			20 {
 				if wt == .len_delim {
+					if m.rn.len == m.rn.cap {
+						if m.rn.cap == 0 {
+							m.rn = []Nested{cap: d.run_len(20)}
+						} else {
+							m.rn.ensure_cap(m.rn.len + d.run_len(20))
+						}
+					}
 					mut rn_v := Nested{}
 					rn_v.pb_merge(d.read_view()!, depth + 1)!
 					m.rn << rn_v
@@ -869,7 +888,7 @@ fn (mut m Scalars) pb_merge(buf []u8, depth int) ! {
 						match mf {
 							1 {
 								if mw == .len_delim {
-									mk = sub.read_string()!
+									mk = sub.read_string_view()!
 									continue
 								}
 							}
@@ -899,7 +918,7 @@ fn (mut m Scalars) pb_merge(buf []u8, depth int) ! {
 						match mf {
 							1 {
 								if mw == .len_delim {
-									mk = sub.read_string()!
+									mk = sub.read_string_view()!
 									continue
 								}
 							}

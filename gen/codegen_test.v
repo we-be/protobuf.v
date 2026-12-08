@@ -604,6 +604,8 @@ message Wire {
 		Inner arm = 11;
 		int32 alt = 12;
 	}
+	repeated Inner items = 13;
+	repeated string names = 14;
 }'
 
 const wire_main = "module main
@@ -723,6 +725,32 @@ fn main() {
 				assert w.encode().len == 0 && w.encoded_size() == 0
 			}
 		}
+		'runs' {
+			// a run of elements is reserved in one go; a later run still appends
+			item := [u8(0x6a), 0x02, 0x10, 0x05]
+			mut b := times(item, 1000)
+			b << times([u8(0x72), 0x01, 0x61], 3)
+			b << times(item, 2)
+			w := Wire.decode(b) or { panic(err) }
+			assert w.items.len == 1002 && w.items[1001].num == 5 && w.items.cap <= 2000
+			assert w.names == ['a', 'a', 'a']
+			// the count stops at an element that does not fit, and decode reports it
+			mut bad := times(item, 3)
+			bad << [u8(0x6a), 0x7f]
+			if _ := Wire.decode(bad) {
+				panic('truncated element decoded')
+			}
+		}
+		'mapkey' {
+			// a string map key is read as a view of the input, so the map must
+			// hold its own copy
+			mut b := [u8(0x2a), 0x07, 0x0a, 0x03, 0x6b, 0x65, 0x79, 0x12, 0x00]
+			w := Wire.decode(b) or { panic(err) }
+			for i in 0 .. b.len {
+				b[i] = 0xff
+			}
+			assert w.mn.keys() == ['key']
+		}
 		'mutants' {
 			// a bit-flipped, truncated or spliced encoding is an error or a value
 			// whose encoding decodes back to itself: never a panic
@@ -752,6 +780,12 @@ fn main() {
 						name: 'arm'
 					}
 				}
+				items: [Inner{
+					name: 'i'
+				}, Inner{
+					num: 2
+				}]
+				names: ['x', 'y']
 			}.encode()
 			mut seed := u64(0x9E3779B97F4A7C15)
 			mut decoded := 0
@@ -838,6 +872,14 @@ fn test_deep_chain_encodes_in_linear_time() {
 
 fn test_int32_with_zero_low_bits_is_the_default() {
 	wire_check('int32range')
+}
+
+fn test_repeated_run_is_reserved_once() {
+	wire_check('runs')
+}
+
+fn test_map_key_does_not_alias_the_input() {
+	wire_check('mapkey')
 }
 
 fn test_mutated_encodings_error_or_reencode_stably() {

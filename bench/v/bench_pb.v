@@ -375,6 +375,13 @@ fn (mut m Person) pb_merge(buf []u8, depth int) ! {
 			}
 			4 {
 				if wt == .len_delim {
+					if m.phones.len == m.phones.cap {
+						if m.phones.cap == 0 {
+							m.phones = []PhoneNumber{cap: d.run_len(4)}
+						} else {
+							m.phones.ensure_cap(m.phones.len + d.run_len(4))
+						}
+					}
 					mut phones_v := PhoneNumber{}
 					phones_v.pb_merge(d.read_view()!, depth + 1)!
 					m.phones << phones_v
@@ -404,6 +411,11 @@ fn (mut m Person) pb_merge(buf []u8, depth int) ! {
 					mut sub := protobuf.Decoder{
 						buf: d.read_view()!
 					}
+					if m.tags.cap == 0 {
+						m.tags = []i64{cap: protobuf.varint_count(sub.buf)}
+					} else {
+						m.tags.ensure_cap(m.tags.len + protobuf.varint_count(sub.buf))
+					}
 					for sub.more() {
 						m.tags << sub.read_int64()!
 					}
@@ -426,7 +438,7 @@ fn (mut m Person) pb_merge(buf []u8, depth int) ! {
 						match mf {
 							1 {
 								if mw == .len_delim {
-									mk = sub.read_string()!
+									mk = sub.read_string_view()!
 									continue
 								}
 							}
@@ -582,6 +594,13 @@ fn (mut m AddressBook) pb_merge(buf []u8, depth int) ! {
 		match field {
 			1 {
 				if wt == .len_delim {
+					if m.people.len == m.people.cap {
+						if m.people.cap == 0 {
+							m.people = []Person{cap: d.run_len(1)}
+						} else {
+							m.people.ensure_cap(m.people.len + d.run_len(1))
+						}
+					}
 					mut people_v := Person{}
 					people_v.pb_merge(d.read_view()!, depth + 1)!
 					m.people << people_v

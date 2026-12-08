@@ -6,9 +6,8 @@
 Complete Protocol Buffers (proto3) for V: a `.proto` → V code generator, a
 wire-format runtime, canonical JSON, and gRPC/Connect service stubs.
 Byte-exact against protoc, JSON-conformant against Go's protojson, and
-**faster than `google.golang.org/protobuf` on both encode and decode**: about
-2× on encode and 1.5× on decode on a desktop core (see
-[Performance](#performance)).
+**about 2× faster than `google.golang.org/protobuf` on both encode and
+decode** on a desktop core (see [Performance](#performance)).
 
 - **The full proto3 language** — messages, enums, `optional`, `repeated`,
   `map`, `oneof`, nested types, `import` with embedded well-known types,
@@ -133,14 +132,15 @@ are generated in), so run vpbgen once per V module.
 
 Paired V and Go harnesses over the same schema — identical deterministic
 data, identical timing methodology, byte-identical output verified — in
-[bench/](bench). V/Go time, lower is faster than Go (Ryzen 7 5800X3D,
-Go 1.27.4, protobuf-go v1.36.11, V 0.5.3 `-prod`, release 1.4.0):
+[bench/](bench). V/Go time, lower is faster than Go (Ryzen 7 5800X3D, one
+pinned core, median of five runs; Go 1.27.4, protobuf-go v1.36.11, V 0.5.3
+`-prod`, release 1.5.0):
 
 | payload | encode | decode |
 |---|---|---|
-| 86 B | **0.44** | **0.63** |
-| 15 KB | **0.41** | **0.55** |
-| 1.6 MB | **0.51** | **0.69** |
+| 86 B | **0.47** | **0.49** |
+| 15 KB | **0.40** | **0.50** |
+| 1.6 MB | **0.47** | **0.53** |
 
 The schema exercises maps, a oneof, and a Timestamp submessage — and the
 gap *widened* when those were added: Go pays a heap pointer per submessage
@@ -148,18 +148,25 @@ and an interface box per oneof arm; V's inline structs and boxed sum types
 don't. The design behind it: encoding sizes the tree once and writes into
 one exactly-sized buffer (no length backpatching), `&` receivers on
 generated methods, a decode path that merges nested messages in place from
-borrowed sub-buffers (`read_view`) instead of cloning them, and a
+borrowed sub-buffers (`read_view`) instead of cloning them, repeated fields
+that reserve a whole run of elements in one allocation, and a
 single-byte-varint fast path so the common tag/field read skips the loop.
 CI attaches a fresh benchmark report to every release.
 
-Ratios are hardware-dependent, and we report both rather than cherry-pick.
-The table above is one desktop core; earlier releases measured 2–3× there,
-before V made `int` 64-bit and before decode validated UTF-8 and wire
-types. On GitHub's shared runners the three CI runs before this release
-put encode between 0.44 and 0.91 and decode between 0.68 and 0.96: ahead
-of Go in every cell, with a wide spread from run to run. CI runs the full
-benchmark on every push, prints the runner's table to the log, and fails
-the build if encode passes 1.1× or decode 1.5× of Go's time.
+What is left of decode is mostly allocation: about half its time is in the
+allocator and collector, and a third of that is V's `map`, which allocates
+a header for every map field when a message is created and three more
+blocks on its first insert.
+
+Ratios are hardware- and toolchain-dependent, and we report both rather
+than cherry-pick. Earlier releases measured 2–3× on a desktop core; on V
+0.5.3 and Go 1.27 the same 1.3.1 code measures 0.46–0.58, so that lead
+came from older toolchains, not from code since changed. On GitHub's
+shared runners the three CI runs before 1.4.0 put encode between 0.44 and
+0.91 and decode between 0.68 and 0.96: ahead of Go in every cell, with a
+wide spread from run to run. CI runs the full benchmark on every push,
+prints the runner's table to the log, and fails the build if encode passes
+1.1× or decode 1.5× of Go's time.
 
 ## What generates to what
 

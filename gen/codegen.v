@@ -248,6 +248,9 @@ fn map_key_write(key_typ string) string {
 fn map_key_read(key_typ string) string {
 	return if key_typ == 'bool' {
 		'if sub.read_bool()! { 1 } else { 0 }'
+	} else if key_typ == 'string' {
+		// borrowed: the map copies a key it stores
+		'sub.read_string_view()!'
 	} else {
 		'sub.${scalar_reader(key_typ)}()!'
 	}
@@ -1329,6 +1332,27 @@ fn wt_case(wt_var string, wt string, body []string) []string {
 	return out
 }
 
+// reserve_lines makes room for `count` more elements in one allocation: an
+// exact one for an array that has none, ensure_cap's doubling otherwise.
+fn reserve_lines(name string, elem string, count string) []string {
+	return [
+		'if m.${name}.cap == 0 {',
+		'\tm.${name} = []${elem}{cap: ${count}}',
+		'} else {',
+		'\tm.${name}.ensure_cap(m.${name}.len + ${count})',
+		'}',
+	]
+}
+
+// run_reserve_lines reserves the run of fld's elements that starts here, when
+// the array is full: once per run, since the reservation covers the rest.
+fn run_reserve_lines(name string, elem string, number int) []string {
+	mut out := ['if m.${name}.len == m.${name}.cap {']
+	out << reserve_lines(name, elem, 'd.run_len(${number})').map('\t' + it)
+	out << '}'
+	return out
+}
+
 fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname string, fld Field) ! {
 	info := g.field_info(scope, vname, fld)!
 	name := sanitize(fld.name)
@@ -1396,11 +1420,13 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 		lines << wt_case('wt', 'len_delim', entry)
 	} else if fld.label == .repeated {
 		if info.kind == .message {
-			lines << wt_case('wt', wt, [
+			mut body := run_reserve_lines(name, info.vtype, fld.number)
+			body << [
 				'mut ${name}_v := ${info.vtype}{}',
 				'${name}_v.pb_merge(d.read_view()!, depth + 1)!',
 				'm.${name} << ${name}_v',
-			])
+			]
+			lines << wt_case('wt', wt, body)
 		} else if is_packable(fld.typ) || info.kind == .enum_ {
 			elem_d, elem_sub := if info.kind == .enum_ {
 				'unsafe { ${info.vtype}(d.read_int32()!) }', 'unsafe { ${info.vtype}(sub.read_int32()!) }'
@@ -1408,17 +1434,21 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 				'd.${scalar_reader(fld.typ)}()!', 'sub.${scalar_reader(fld.typ)}()!'
 			}
 			// proto3 parsers accept packed and expanded encodings
-			lines << wt_case('wt', 'len_delim', [
-				'mut sub := protobuf.Decoder{',
-				'\tbuf: d.read_view()!',
-				'}',
-				'for sub.more() {',
-				'\tm.${name} << ${elem_sub}',
-				'}',
-			])
+			width := packed_elem_width(fld.typ)
+			count := if info.kind == .enum_ || width == 0 {
+				'protobuf.varint_count(sub.buf)'
+			} else {
+				'sub.buf.len / ${width}'
+			}
+			mut packed := ['mut sub := protobuf.Decoder{', '\tbuf: d.read_view()!', '}']
+			packed << reserve_lines(name, info.vtype, count)
+			packed << ['for sub.more() {', '\tm.${name} << ${elem_sub}', '}']
+			lines << wt_case('wt', 'len_delim', packed)
 			lines << wt_case('wt', wt, ['m.${name} << ${elem_d}'])
 		} else {
-			lines << wt_case('wt', wt, ['m.${name} << d.${scalar_reader(fld.typ)}()!'])
+			mut body := run_reserve_lines(name, info.vtype, fld.number)
+			body << 'm.${name} << d.${scalar_reader(fld.typ)}()!'
+			lines << wt_case('wt', wt, body)
 		}
 	} else {
 		match info.kind {

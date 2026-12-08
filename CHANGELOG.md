@@ -12,6 +12,24 @@ mappings, and generated enums/oneof sum types — together with `protobuf.Encode
 `protobuf.json_*` helpers are `pub` only so generated code can call them across
 modules; they are runtime-internal and not covered by the semver contract.
 
+## [1.5.0] - 2026-12-07
+
+### Changed
+- **Decode is 10 to 17 % faster** (86 B to 1.6 MB, same machine and
+  toolchain as 1.4.0); encode is unchanged. Regenerate stubs with `vpbgen`
+  to get it.
+  - A repeated message, string or bytes field counts the run of elements
+    ahead of it and reserves them in one allocation, instead of regrowing
+    and copying the array as it fills. A packed field reserves its element
+    count the same way.
+  - A string map key is read as a view of the input; the map already
+    copies a key it stores, so the key was being allocated twice.
+
+### Added
+- Runtime helpers the generated decode calls: `Decoder.run_len`,
+  `Decoder.read_string_view` (borrowed, must not outlive the buffer) and
+  `varint_count`.
+
 ## [1.4.0] - 2026-12-07
 
 Hardening release: the fixes from a full review of 1.3.1 (wire decode, JSON,
