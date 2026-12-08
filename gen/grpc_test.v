@@ -1,5 +1,7 @@
 module gen
 
+import os
+
 // structure-only: compiling these stubs needs the grpc module, which the
 // protobuf repo's CI does not carry; behavior tests live in the grpc repo
 fn test_grpc_stub_structure() ! {
@@ -67,5 +69,37 @@ fn test_grpc_requires_services() {
 	}
 	if _ := generate_grpc(f, GenOpts{}) {
 		assert false, 'expected error for service-free file'
+	}
+}
+
+fn test_lowercase_service_type() ! {
+	f := parse('syntax = "proto3"; package demo; message Req {} service svc { rpc Hello(Req) returns (Req); }')!
+	code := generate_grpc(f, GenOpts{})!
+	assert code.contains('pub struct SvcClient {')
+	assert code.contains('pub interface SvcHandler {')
+	assert code.contains('pub struct SvcService {')
+	assert code.contains("'/demo.svc/Hello'")
+}
+
+fn test_lowercase_service_compiles_when_grpc_available() ! {
+	if !os.exists(os.join_path(os.getenv('VMODULES'), 'grpc', 'v.mod')) {
+		return
+	}
+	f := parse('syntax = "proto3"; package demo; message Req {} service svc { rpc hello(Req) returns (Req); }')!
+	dir := os.join_path(os.temp_dir(), 'vpbgen_service_names_${os.getpid()}')
+	os.mkdir_all(dir)!
+	defer { os.rmdir_all(dir) or {} }
+	os.write_file(os.join_path(dir, 'schema_pb.v'), generate(f, GenOpts{})!)!
+	os.write_file(os.join_path(dir, 'schema_grpc.v'), generate_grpc(f, GenOpts{})!)!
+	os.write_file(os.join_path(dir, 'main.v'), 'fn main() { _ := SvcClient{} }')!
+	vexe := os.getenv_opt('VEXE') or { 'v' }
+	res := os.exec([vexe, 'run', dir])
+	assert res.exit_code == 0, res.output
+}
+
+fn test_service_type_collision() ! {
+	f := parse('syntax = "proto3"; message SvcClient {} message Req {} service svc { rpc Hello(Req) returns (Req); }')!
+	if _ := generate_grpc(f, GenOpts{}) {
+		assert false, 'service type collides with message type'
 	}
 }

@@ -318,3 +318,36 @@ fn test_import_symlink_escape_rejected() ! {
 		assert false, 'symlink escaped its search root'
 	}
 }
+
+fn test_packageless_import_names() ! {
+	dir := os.join_path(os.temp_dir(), 'vpbgen_no_package_${os.getpid()}')
+	defer { os.rmdir_all(dir) or {} }
+	write_protos(dir, {
+		'root.proto': 'syntax = "proto3"; package app; import "dep.proto"; message Root { Dep d = 1; }'
+		'dep.proto':  'syntax = "proto3"; message Dep { int32 a = 1; }'
+	})!
+	fs := load(os.join_path(dir, 'root.proto'), LoadOpts{})!
+	code := generate_set(fs, GenOpts{})!
+	assert code.contains('pub struct Dep {')
+	assert code.contains('d ?Dep')
+	edir := os.join_path(dir, 'e2e')
+	os.mkdir_all(edir)!
+	os.write_file(os.join_path(edir, 'schema_pb.v'), code)!
+	os.write_file(os.join_path(edir, 'main.v'), 'fn main() { m := Root{d: Dep{a: 7}}; assert Root.decode(m.encode()) or {panic(err)} == m }')!
+	vexe := os.getenv_opt('VEXE') or { 'v' }
+	res := os.exec([vexe, 'run', edir])
+	assert res.exit_code == 0, res.output
+}
+
+fn test_packageless_import_collision() ! {
+	dir := os.join_path(os.temp_dir(), 'vpbgen_import_collision_${os.getpid()}')
+	defer { os.rmdir_all(dir) or {} }
+	write_protos(dir, {
+		'root.proto': 'syntax = "proto3"; package app; import "dep.proto"; message Dep {}'
+		'dep.proto':  'syntax = "proto3"; message Dep {}'
+	})!
+	fs := load(os.join_path(dir, 'root.proto'), LoadOpts{})!
+	if _ := generate_set(fs, GenOpts{}) {
+		assert false, 'packageless import collides with root type'
+	}
+}

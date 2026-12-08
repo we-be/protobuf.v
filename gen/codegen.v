@@ -58,6 +58,7 @@ mut:
 	files        []File
 	root_pkg     string
 	json         bool
+	vnames       map[string]string // emitted V type name -> proto owner
 	syms         map[string]Sym    // fully-qualified proto name -> V symbol
 	locs         map[string]MsgLoc // vname -> definition site, for the recursion walk
 	cur_pkg      []string          // package segments of the file being emitted
@@ -291,6 +292,7 @@ pub fn generate_set(fs FileSet, opts GenOpts) !string {
 	for f in fs.files {
 		g.register_file(f)!
 	}
+	g.reserve_oneof_names()!
 	g.check_recursion()!
 	// services emit nothing here (stub codegen is transport-level work),
 	// but their types must still resolve so typos fail at generate time
@@ -408,11 +410,11 @@ fn (mut g Gen) set_cur(f File) {
 // V builtin type/interface names a generated proto type must not shadow.
 // A clash gets a trailing `_`, mirroring sanitize's keyword handling. The
 // wire type_url is unaffected (it uses the proto name, not the V name).
-const v_reserved_types = ['Error', 'IError', 'Option', 'Result']
+const v_reserved_types = ['C', 'Error', 'IError', 'Option', 'Result']
 
 fn (g &Gen) vname_for(pkg string, path []string, name string) string {
 	base := v_type_name(path, name)
-	final := if pkg == g.root_pkg {
+	final := if pkg == '' || pkg == g.root_pkg {
 		base
 	} else {
 		prefix := pkg.split('.').map(camel(it)).join('')
@@ -433,9 +435,34 @@ fn qualify(path []string, name string) string {
 
 fn v_type_name(path []string, name string) string {
 	if path.len == 0 {
-		return name
+		return capitalize_type(name)
 	}
-	return path.join('_') + '_' + name
+	return path.map(capitalize_type(it)).join('_') + '_' + capitalize_type(name)
+}
+
+fn capitalize_type(name string) string {
+	return name[..1].to_upper() + name[1..]
+}
+
+fn (mut g Gen) reserve_vname(name string, owner string) ! {
+	if previous := g.vnames[name] {
+		return error('V type ${name} collides between ${previous} and ${owner}')
+	}
+	g.vnames[name] = owner
+}
+
+fn (mut g Gen) reserve_oneof_names() ! {
+	for vname, loc in g.locs {
+		owner := qualify(loc.pkg, qualify(loc.path, loc.msg.name))
+		for o in loc.msg.oneofs {
+			g.reserve_vname('${vname}_${camel(o.name)}', 'oneof ${owner}.${o.name}')!
+			for fld in loc.msg.fields {
+				if fld.oneof == o.name {
+					g.reserve_vname('${vname}_${camel(fld.name)}', 'field ${owner}.${fld.name}')!
+				}
+			}
+		}
+	}
 }
 
 fn (mut g Gen) register_file(f File) ! {
@@ -456,6 +483,7 @@ fn (mut g Gen) register_message(pkg []string, pkg_str string, path []string, m M
 		return error('duplicate type ${key} across files')
 	}
 	vname := g.vname_for(pkg_str, path, m.name)
+	g.reserve_vname(vname, key)!
 	g.syms[key] = Sym{
 		vname:   vname
 		is_enum: false
@@ -483,8 +511,10 @@ fn (mut g Gen) register_enum(pkg []string, pkg_str string, path []string, e Enum
 	if key in g.syms {
 		return error('duplicate type ${key} across files')
 	}
+	vname := g.vname_for(pkg_str, path, e.name)
+	g.reserve_vname(vname, key)!
 	g.syms[key] = Sym{
-		vname:   g.vname_for(pkg_str, path, e.name)
+		vname:   vname
 		is_enum: true
 	}
 }

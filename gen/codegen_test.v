@@ -530,3 +530,51 @@ fn main() {
 	assert res.exit_code == 0, res.output
 	assert res.output.contains('REC OK'), res.output
 }
+
+fn assert_type_collision_rejected(src string) {
+	f := parse(src) or { panic(err) }
+	if _ := generate(f, GenOpts{}) {
+		assert false, 'colliding generated type names were accepted'
+	}
+}
+
+fn test_flattened_type_collision() {
+	assert_type_collision_rejected('syntax = "proto3"; message A { message B {} } message A_B {}')
+}
+
+fn test_oneof_wrapper_type_collision() {
+	assert_type_collision_rejected('syntax = "proto3"; message M { enum Status { S0 = 0; } oneof r { Status status = 1; int32 n = 2; } }')
+}
+
+fn test_oneof_sum_type_collision() {
+	assert_type_collision_rejected('syntax = "proto3"; message M { message R {} oneof r { int32 n = 1; string s = 2; } }')
+}
+
+fn run_schema(name string, src string, main_src string, flags []string) !os.Result {
+	f := parse(src)!
+	code := generate(f, GenOpts{ json: true })!
+	dir := os.join_path(os.temp_dir(), 'vpbgen_names_${name}_${os.getpid()}')
+	os.mkdir_all(dir)!
+	defer { os.rmdir_all(dir) or {} }
+	os.write_file(os.join_path(dir, 'schema_pb.v'), code)!
+	os.write_file(os.join_path(dir, 'main.v'), main_src)!
+	vexe := os.getenv_opt('VEXE') or { 'v' }
+	mut args := [vexe]
+	args << flags
+	args << ['run', dir]
+	return os.exec(args)
+}
+
+fn test_lowercase_message_type() ! {
+	res := run_schema('lower', 'syntax = "proto3"; message foo { int32 a = 1; }', 'fn main() { m := Foo{a: 7}; assert Foo.decode(m.encode()) or {panic(err)} == m }', [])!
+	assert res.exit_code == 0, res.output
+}
+
+fn test_c_message_type() ! {
+	res := run_schema('c', 'syntax = "proto3"; message C { int32 a = 1; }', 'fn main() { m := C_{a: 7}; assert C_.decode(m.encode()) or {panic(err)} == m; assert C_.from_json(m.json() or {panic(err)}) or {panic(err)} == m }', [])!
+	assert res.exit_code == 0, res.output
+}
+
+fn test_capitalized_type_collision() {
+	assert_type_collision_rejected('syntax = "proto3"; message foo {} message Foo {}')
+}
