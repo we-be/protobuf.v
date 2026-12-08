@@ -323,3 +323,9 @@ fn test_json_name_proto_escapes_decoded() ! {
 	f := parse('syntax = "proto3"; message M { int32 n = 1 [json_name = "a\\\\b\\?c\\n\\x24\\u0027"]; }')!
 	assert f.messages[0].fields[0].json_name == "a\\b?c\n\$'"
 }
+
+fn test_json_enum_only_compiles() ! {
+	json_program('enum Color { ZERO = 0; ONE = 1; }', 'fn main() {
+	assert int(Color.one) == 1
+}')!
+}
