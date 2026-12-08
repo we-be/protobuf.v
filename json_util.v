@@ -473,6 +473,31 @@ pub fn parse_timestamp_rfc3339(s string) !(i64, int) {
 	return secs, t.nanosecond
 }
 
+// Duration has its own decimal grammar; integer-field exponent forms do not apply.
+pub fn parse_duration(s string) !(i64, int) {
+	if s.len < 2 || !s.ends_with('s') { return error('protojson: bad duration') }
+	neg := s.starts_with('-')
+	body := s[if neg { 1 } else { 0 }..s.len - 1]
+	parts := body.split('.')
+	if parts.len > 2 || parts[0] == '' { return error('protojson: bad duration') }
+	mut secs := i64(0)
+	for c in parts[0] {
+		if c < `0` || c > `9` { return error('protojson: bad duration seconds') }
+		secs = secs * 10 + i64(c - `0`)
+		if secs > 315576000000 { return error('protojson: duration out of range') }
+	}
+	mut nanos := 0
+	if parts.len == 2 {
+		if parts[1].len < 1 || parts[1].len > 9 { return error('protojson: bad duration fraction') }
+		for c in parts[1] {
+			if c < `0` || c > `9` { return error('protojson: bad duration fraction') }
+			nanos = nanos * 10 + int(c - `0`)
+		}
+		for _ in parts[1].len .. 9 { nanos *= 10 }
+	}
+	return if neg { -secs } else { secs }, if neg { -nanos } else { nanos }
+}
+
 // json_bytesv reads a bytes field: base64 in the standard or the URL-safe
 // alphabet, padded or not, which is what the protojson spec has a parser
 // accept. The string is checked before it is decoded because vlib's

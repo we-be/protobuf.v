@@ -204,3 +204,22 @@ fn test_json_value_requires_kind() ! {
 	if _ := (M{v: GoogleProtobuf_Value{}}).json() { assert false }
 }')!
 }
+
+fn test_json_duration_grammar() ! {
+	json_program('import "google/protobuf/duration.proto"; message M { google.protobuf.Duration d = 1; }', 'fn main() {
+	for s in [\'--1s\', \'1e5s\', \'1.5e0s\', \'1.-5s\', \'315576000001s\', \'1.1234567890s\'] {
+		if _ := GoogleProtobuf_Duration.from_json(\'"\${s}"\') { assert false, s }
+	}
+}')!
+}
+
+fn test_json_duration_zero_fraction_roundtrip() ! {
+	json_program('import "google/protobuf/duration.proto"; message M { google.protobuf.Duration d = 1; }', 'fn main() {
+	for n in [1, 1000, 1000000, 50000000, -1, -1000000] {
+		d := GoogleProtobuf_Duration{nanos: n}
+		j := d.json() or { panic(err) }
+		q := GoogleProtobuf_Duration.from_json(j) or { panic(err) }
+		assert q == d
+	}
+}')!
+}
