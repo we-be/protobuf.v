@@ -348,3 +348,16 @@ fn test_adjacent_option_strings() ! {
 fn test_nested_enum_option_lists() ! {
 	parse('syntax = "proto3"; enum E { A = 0 [(o) = {s: "]" l: [1, 2]}]; }')!
 }
+
+fn test_escaped_reserved_names() {
+	assert_schema_rejected('syntax = "proto3"; message M { reserved "\\141"; int32 a = 1; }')
+}
+
+fn test_proto_string_escape_values() ! {
+	f := parse('syntax = "proto3"; message M { int32 a = 1 [json_name = "\\x61\\142\\u0063\\U0001f600"]; }')!
+	assert f.messages[0].fields[0].json_name == 'abc😀'
+}
+
+fn test_invalid_unicode_escape() {
+	assert_schema_rejected('syntax = "proto3"; message M { int32 a = 1 [json_name = "\\Uffffffff"]; }')
+}

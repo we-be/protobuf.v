@@ -161,6 +161,99 @@ fn parse_proto_int(lit string) !i64 {
 	return n
 }
 
+fn proto_hex_digit(c u8) int {
+	return match c {
+		`0`...`9` { int(c - `0`) }
+		`a`...`f` { int(c - `a` + 10) }
+		`A`...`F` { int(c - `A` + 10) }
+		else { -1 }
+	}
+}
+
+fn decode_proto_string(raw string) !string {
+	mut out := []u8{}
+	mut i := 0
+	for i < raw.len {
+		if raw[i] != `\\` {
+			out << raw[i]
+			i++
+			continue
+		}
+		start := i
+		i++
+		if i == raw.len {
+			return error('incomplete string escape')
+		}
+		c := raw[i]
+		i++
+		if c >= `0` && c <= `7` {
+			mut n := int(c - `0`)
+			for i < raw.len && i < start + 4 && raw[i] >= `0` && raw[i] <= `7` {
+				n = n * 8 + int(raw[i] - `0`)
+				i++
+			}
+			out << u8(n & 255)
+		} else if c in [`x`, `X`, `u`, `U`] {
+			count := if c == `u` {
+				4
+			} else if c == `U` {
+				8
+			} else {
+				2
+			}
+			mut n := u32(0)
+			mut digits := 0
+			for i < raw.len && digits < count && proto_hex_digit(raw[i]) >= 0 {
+				n = n * 16 + u32(proto_hex_digit(raw[i]))
+				i++
+				digits++
+			}
+			if digits == 0 || (c in [`u`, `U`] && digits != count) || (c == `U` && n > 0x1fffff) {
+				return error('invalid hex string escape')
+			}
+			if c in [`x`, `X`] {
+				out << u8(n)
+				continue
+			}
+			if c == `u` && n >= 0xd800 && n <= 0xdbff && i + 6 <= raw.len
+				&& raw[i..i + 2] == '\\u' {
+				mut low := u32(0)
+				mut valid := true
+				for digit in raw[i + 2..i + 6] {
+					h := proto_hex_digit(digit)
+					if h < 0 {
+						valid = false
+						break
+					}
+					low = low * 16 + u32(h)
+				}
+				if valid && low >= 0xdc00 && low <= 0xdfff {
+					n = 0x10000 + ((n - 0xd800) << 10) + low - 0xdc00
+					i += 6
+				}
+			}
+			if n > 0x10ffff {
+				out << raw[start..i].bytes()
+			} else {
+				out << rune(n).str().bytes()
+			}
+		} else {
+			out << match c {
+				`a` { u8(7) }
+				`b` { u8(8) }
+				`f` { u8(12) }
+				`n` { u8(10) }
+				`r` { u8(13) }
+				`t` { u8(9) }
+				`v` { u8(11) }
+				`\\`, `'`, `"`, `?` { c }
+				else { return error('invalid string escape') }
+			}
+		}
+	}
+	return out.bytestr()
+}
+
 fn tokenize(src string) ![]Token {
 	mut toks := []Token{}
 	mut i := 0
@@ -201,6 +294,9 @@ fn tokenize(src string) ![]Token {
 			i++
 			start := i
 			for i < src.len && src[i] != quote {
+				if src[i] in [`\n`, `\r`] {
+					return error('line ${line}: newline in string')
+				}
 				if src[i] == `\\` {
 					i++
 				}
@@ -209,7 +305,7 @@ fn tokenize(src string) ![]Token {
 			if i >= src.len {
 				return error('line ${line}: unterminated string')
 			}
-			toks << Token{.str, src[start..i], line}
+			toks << Token{.str, decode_proto_string(src[start..i])!, line}
 			i++
 			continue
 		}
