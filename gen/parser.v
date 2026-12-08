@@ -213,12 +213,34 @@ fn tokenize(src string) ![]Token {
 			i++
 			continue
 		}
-		if c >= `0` && c <= `9` {
+		if (c >= `0` && c <= `9`) || (c == `.` && i + 1 < src.len
+			&& src[i + 1] >= `0` && src[i + 1] <= `9`) {
 			start := i
-			for i < src.len && ((src[i] >= `0` && src[i] <= `9`) || src[i] == `.`
-				|| src[i] == `x` || src[i] == `X` || (src[i] >= `a` && src[i] <= `f`)
-				|| (src[i] >= `A` && src[i] <= `F`)) {
-				i++
+			if c == `0` && i + 1 < src.len && src[i + 1] in [`x`, `X`] {
+				i += 2
+				for i < src.len && ((src[i] >= `0` && src[i] <= `9`)
+					|| (src[i] >= `a` && src[i] <= `f`) || (src[i] >= `A` && src[i] <= `F`)) {
+					i++
+				}
+			} else {
+				for i < src.len && src[i] >= `0` && src[i] <= `9` {
+					i++
+				}
+				if i < src.len && src[i] == `.` {
+					i++
+					for i < src.len && src[i] >= `0` && src[i] <= `9` {
+						i++
+					}
+				}
+				if i < src.len && src[i] in [`e`, `E`] {
+					i++
+					if i < src.len && src[i] in [`+`, `-`] {
+						i++
+					}
+					for i < src.len && src[i] >= `0` && src[i] <= `9` {
+						i++
+					}
+				}
 			}
 			toks << Token{.num, src[start..i], line}
 			continue
@@ -322,10 +344,15 @@ fn (mut p Parser) skip_option_value() ! {
 		p.skip_braces()!
 		return
 	}
-	if p.peek().kind == .punct && p.peek().lit == '-' {
+	if p.peek().kind == .punct && p.peek().lit in ['-', '+'] {
 		p.next()
 	}
-	p.next()
+	t := p.next()
+	if t.kind == .str {
+		for p.peek().kind == .str {
+			p.next()
+		}
+	}
 }
 
 // consume a balanced { ... } starting at the current `{`
@@ -663,7 +690,16 @@ fn (mut p Parser) parse_field() !Field {
 				if p.peek().kind == .punct && p.peek().lit == '{' {
 					p.skip_braces()! // aggregate value on a known option name — skip
 				} else {
-					val := p.next()
+					val := p.peek()
+					mut text := val.lit
+					if val.kind == .str {
+						p.next()
+						for p.peek().kind == .str {
+							text += p.next().lit
+						}
+					} else {
+						p.skip_option_value()!
+					}
 					match key.lit {
 						'packed' {
 							fld.has_packed = true
@@ -673,7 +709,7 @@ fn (mut p Parser) parse_field() !Field {
 							if val.kind != .str {
 								return error('line ${val.line}: json_name must be a string')
 							}
-							fld.json_name = val.lit
+							fld.json_name = text
 						}
 						'deprecated' {
 							fld.deprecated = val.lit == 'true'
@@ -834,13 +870,18 @@ fn (mut p Parser) parse_enum() !Enum {
 		}
 		mut t2 := p.next()
 		if t2.kind == .punct && t2.lit == '[' {
-			for {
+			mut depth := 1
+			for depth > 0 {
 				tt := p.next()
 				if tt.kind == .eof {
 					return error('line ${tt.line}: unterminated enum value options')
 				}
-				if tt.kind == .punct && tt.lit == ']' {
-					break
+				if tt.kind == .punct {
+					if tt.lit == '[' {
+						depth++
+					} else if tt.lit == ']' {
+						depth--
+					}
 				}
 			}
 			t2 = p.next()

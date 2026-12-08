@@ -330,3 +330,21 @@ fn test_unused_reservations() ! {
 	parse('syntax = "proto3"; message M { reserved 5, 7 to 9, 536870910 to max; reserved "old", "gone"; int32 a = 6; int32 b = 18999; int32 c = 20000; }')!
 	parse('syntax = "proto3"; enum E { reserved -3 to -1, 7 to max; reserved "OLD"; Z = 0; A = 6; }')!
 }
+
+fn test_float_option_exponent() ! {
+	parse('syntax = "proto3"; message M { double a = 1 [(x) = 1e-9]; }')!
+}
+
+fn test_float_option_leading_dot() ! {
+	parse('syntax = "proto3"; message M { double a = 1 [(x) = .5]; }')!
+}
+
+fn test_adjacent_option_strings() ! {
+	f := parse('syntax = "proto3"; message M { string a = 1 [json_name = "a" /* join */ "b"]; int32 b = 2 [(x) = "a" "b", deprecated = true]; }')!
+	assert f.messages[0].fields[0].json_name == 'ab'
+	assert f.messages[0].fields[1].deprecated
+}
+
+fn test_nested_enum_option_lists() ! {
+	parse('syntax = "proto3"; enum E { A = 0 [(o) = {s: "]" l: [1, 2]}]; }')!
+}
