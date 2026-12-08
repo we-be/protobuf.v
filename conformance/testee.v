@@ -12,8 +12,8 @@ module main
 // binary at newlines, so we go straight to the syscalls and loop for exact
 // counts (pipes deliver partial reads/writes).
 
-fn C.read(fd int, buf voidptr, count usize) isize
-fn C.write(fd int, buf voidptr, count usize) isize
+fn C.read(fd int, buf voidptr, count uint) int
+fn C.write(fd int, buf voidptr, count uint) int
 
 const type_proto3 = 'protobuf_test_messages.proto3.TestAllTypesProto3'
 
@@ -24,7 +24,7 @@ fn read_exact(n int) ?[]u8 {
 	mut buf := []u8{len: n}
 	mut off := 0
 	for off < n {
-		r := unsafe { C.read(0, &buf[off], usize(n - off)) }
+		r := unsafe { C.read(0, &buf[off], uint(n - off)) }
 		if r <= 0 {
 			return none // EOF or error
 		}
@@ -39,7 +39,7 @@ fn write_all(data []u8) {
 	}
 	mut off := 0
 	for off < data.len {
-		r := unsafe { C.write(1, &data[off], usize(data.len - off)) }
+		r := unsafe { C.write(1, &data[off], uint(data.len - off)) }
 		if r <= 0 {
 			break
 		}

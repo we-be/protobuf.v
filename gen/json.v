@@ -137,8 +137,9 @@ fn (g &Gen) json_field_parse(info FieldInfo, fld Field, ae string) string {
 
 fn (mut g Gen) emit_enum_json(mut b strings.Builder, vname string, e Enum) {
 	b.writeln('')
-	b.writeln('fn ${vname.to_lower()}_to_json(v ${vname}) json2.Any {')
 	is_null := g.cur_file_pkg == 'google.protobuf' && e.name == 'NullValue'
+	param := if is_null { '_' } else { 'v' }
+	b.writeln('fn ${vname.to_lower()}_to_json(${param} ${vname}) json2.Any {')
 	if is_null {
 		b.writeln('\treturn json2.Any(json2.Null{})')
 		b.writeln('}')

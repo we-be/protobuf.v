@@ -56,6 +56,10 @@ jobs:
           ln -s "$PWD" ~/.vmodules/protobuf
 
 
+      # the pinned V's formatter decides the style
+      - name: Formatting
+        run: v fmt -verify .
+
       - name: Generated code up to date
         run: ./interop/check_generated.sh
 
