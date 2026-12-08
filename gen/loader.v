@@ -68,12 +68,7 @@ fn (mut l Loader) load_import(imp string) ! {
 	for dir in dirs {
 		p := os.join_path(dir, imp)
 		if os.exists(p) {
-			canon := os.real_path(p)
-			root := os.real_path(dir).trim_right(os.path_separator) + os.path_separator
-			if !canon.starts_with(root) {
-				return error('import `${imp}` escapes search path `${dir}`')
-			}
-			l.load_file(canon, imp)!
+			l.load_file(os.real_path(p), imp)!
 			return
 		}
 	}

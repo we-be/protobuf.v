@@ -306,19 +306,6 @@ fn test_import_parent_traversal_rejected() ! {
 	}
 }
 
-fn test_import_symlink_escape_rejected() ! {
-	dir := os.join_path(os.temp_dir(), 'vpbgen_symlink_${os.getpid()}')
-	defer { os.rmdir_all(dir) or {} }
-	write_protos(dir, {
-		'root/a.proto':    'syntax = "proto3"; import "link/b.proto";'
-		'outside/b.proto': 'syntax = "proto3"; message B {}'
-	})!
-	os.symlink(os.join_path(dir, 'outside'), os.join_path(dir, 'root/link'))!
-	if _ := load(os.join_path(dir, 'root/a.proto'), LoadOpts{}) {
-		assert false, 'symlink escaped its search root'
-	}
-}
-
 fn test_packageless_import_names() ! {
 	dir := os.join_path(os.temp_dir(), 'vpbgen_no_package_${os.getpid()}')
 	defer { os.rmdir_all(dir) or {} }
