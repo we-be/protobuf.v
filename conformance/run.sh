@@ -14,6 +14,7 @@ cd "$(dirname "$0")"
 HERE="$PWD"
 REPO="$(dirname "$HERE")"
 : "${VEXE:=v}"
+export VEXE
 : "${EDITION:=2023}"
 : "${PROTOBUF_SRC:=$HERE/.protobuf-src}"
 
@@ -25,6 +26,12 @@ if [ ! -d "$PROTOBUF_SRC" ]; then
   echo ">> cloning protobuf v34.1 into $PROTOBUF_SRC"
   git clone --depth 1 --branch v34.1 https://github.com/protocolbuffers/protobuf.git "$PROTOBUF_SRC"
 fi
+
+# The reference sources are executable build inputs, not just a version label.
+test "$(git -C "$PROTOBUF_SRC" rev-parse HEAD)" = 4b0c3aacf0657fbf38253b38918d3358dd4319ec || {
+  echo "protobuf source must be the pinned v34.1 commit" >&2
+  exit 1
+}
 
 # 2. build conformance_test_runner (once)
 RUNNER="$PROTOBUF_SRC/build/conformance_test_runner"
@@ -40,7 +47,7 @@ fi
 #    test_messages lives under google/protobuf/ so its WKT imports resolve to
 #    protobuf.v's embedded copies rather than the source tree.
 STAGE="$HERE/.stage"
-rm -rf "$STAGE"; mkdir -p "$STAGE/conformance" "$STAGE/google/protobuf"
+rm -rf "${STAGE:?}"; mkdir -p "$STAGE/conformance" "$STAGE/google/protobuf"
 cp "$PROTOBUF_SRC/conformance/conformance.proto" "$STAGE/conformance/"
 cp "$PROTOBUF_SRC/src/google/protobuf/test_messages_proto3.proto" "$STAGE/google/protobuf/"
 cat > "$STAGE/root.proto" <<'PROTO'
@@ -49,7 +56,7 @@ import "conformance/conformance.proto";
 import "google/protobuf/test_messages_proto3.proto";
 PROTO
 echo ">> generating conf_pb.v"
-VEXE="$VEXE" "$VEXE" run "$REPO/cmd/vpbgen" -m main -json -I "$STAGE" -o "$HERE/conf_pb.v" "$STAGE/root.proto"
+"$VEXE" run "$REPO/cmd/vpbgen" -m main -json -I "$STAGE" -o "$HERE/conf_pb.v" "$STAGE/root.proto"
 
 # 4. build the testee (testee.v + generated conf_pb.v)
 echo ">> building testee"

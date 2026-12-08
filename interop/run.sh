@@ -12,22 +12,15 @@ command -v protoc >/dev/null || { echo "protoc required (brew install protobuf)"
 COUNT="${1:-300}"
 SEED="${2:-42}"
 
-# scalars_pb.v is generated — refuse to run against a stale copy. Compared
-# with whitespace stripped, not byte-exact: vpbgen vfmt's its output, so a
-# byte gate holds the committed copy hostage to upstream formatter changes
-# (V's v3 formatter backend, vlang/v#28176, re-flowed match arms and struct
-# field alignment without changing a token). Any real drift — renamed field,
-# changed type, new message — still trips it.
-regen="$(mktemp -d)/scalars_pb.v"
-v run ../cmd/vpbgen -m main -json -o "$regen" scalars.proto >/dev/null
-if ! diff -q <(tr -d '[:space:]' < "$regen") <(tr -d '[:space:]' < scalars_pb.v) >/dev/null; then
-  echo "FAIL: scalars_pb.v is stale — regenerate with:"
-  echo "  v run cmd/vpbgen -m main -json -o interop/scalars_pb.v interop/scalars.proto"
+VEXE="${VEXE:-v}"
+if [ -n "${CI:-}" ] && ! command -v go >/dev/null; then
+  echo "go toolchain required in CI" >&2
   exit 1
 fi
+./check_generated.sh
 
 rm -rf out && mkdir out
-v run . gen out "$COUNT" "$SEED"
+"$VEXE" run . gen out "$COUNT" "$SEED"
 
 for f in out/known.bin out/fuzz_*.bin; do
   base="${f%.bin}"
@@ -41,13 +34,13 @@ for f in out/known.bin out/fuzz_*.bin; do
 done
 echo "byte-compare vs protoc: $COUNT fuzz + known.bin identical"
 
-v run . check out "$COUNT" "$SEED"
+"$VEXE" run . check out "$COUNT" "$SEED"
 
 # JSON oracle: protojson accepts our JSON, we accept protojson's
 if command -v go >/dev/null; then
   (cd jsoncheck && go build -o jsoncheck .)
   ./jsoncheck/jsoncheck out "$COUNT"
-  v run . jsoncheck out "$COUNT" "$SEED"
+  "$VEXE" run . jsoncheck out "$COUNT" "$SEED"
 else
   echo "skipping JSON oracle (no go toolchain)"
 fi

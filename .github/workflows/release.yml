@@ -6,7 +6,7 @@ on:
   workflow_dispatch: # dry run: builds everything, skips the release step
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   vpbgen:
@@ -20,15 +20,17 @@ jobs:
             target: macos-arm64
           - os: macos-15-intel
             target: macos-amd64
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     # keep our tree in a subdir (same as ci.yml)
     defaults:
       run:
         working-directory: repo
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: repo
+          persist-credentials: false
 
       # the V commit CI tests against (.v-version) — no V release bootstraps
       - name: Setup V
@@ -43,28 +45,30 @@ jobs:
       - name: Build vpbgen
         run: v -prod -o vpbgen-${{ matrix.target }} cmd/vpbgen
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vpbgen-${{ matrix.target }}
           path: repo/vpbgen-${{ matrix.target }}
 
   bench:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: repo
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: repo
+          persist-credentials: false
 
       # the V commit CI tests against (.v-version) — no V release bootstraps
       - name: Setup V
         run: ./.github/setup-v.sh
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: stable
+          go-version: '1.27.4'
 
       - name: Link module into vmodules
         run: |
@@ -74,20 +78,26 @@ jobs:
       - name: Run benchmarks
         run: ./bench/run.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bench-results
           path: repo/bench/bench-results.md
 
   release:
+    permissions:
+      contents: write
     if: startsWith(github.ref, 'refs/tags/')
     needs: [vpbgen, bench]
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Checksums
+        run: (cd dist && sha256sum vpbgen-* > SHA256SUMS)
 
       - name: Create or update release
         env:
@@ -105,9 +115,9 @@ jobs:
             echo "_Benchmarks ran on a shared CI runner — good for V-vs-Go ratios, noisy for absolute numbers._"
           } > notes.md
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/vpbgen-* dist/bench-results.md -R "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$tag" dist/vpbgen-* dist/bench-results.md dist/SHA256SUMS -R "$GITHUB_REPOSITORY"
             gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes-file notes.md
           else
-            gh release create "$tag" dist/vpbgen-* dist/bench-results.md \
+            gh release create "$tag" dist/vpbgen-* dist/bench-results.md dist/SHA256SUMS \
               -R "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --notes-file notes.md
           fi

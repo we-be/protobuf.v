@@ -1,0 +1,51 @@
+name: Conformance
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: repo
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: repo
+          persist-credentials: false
+      - run: ./.github/setup-v.sh
+      - name: Link module
+        run: |
+          mkdir -p ~/.vmodules
+          ln -s "$PWD" ~/.vmodules/protobuf
+      - name: Check build tools
+        run: |
+          cmake --version
+          ninja --version
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: repo/conformance/.protobuf-src
+          key: conformance-${{ runner.os }}-4b0c3aacf0657fbf38253b38918d3358dd4319ec
+      - name: Pinned reference runner
+        run: |
+          src=conformance/.protobuf-src
+          git init "$src"
+          git -C "$src" fetch --depth 1 https://github.com/protocolbuffers/protobuf 4b0c3aacf0657fbf38253b38918d3358dd4319ec
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = 4b0c3aacf0657fbf38253b38918d3358dd4319ec
+      - name: Official conformance suite
+        run: |
+          set -o pipefail
+          VEXE="$(command -v v)" ./conformance/run.sh 2>&1 | tee conformance.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: conformance-${{ github.run_id }}
+          path: repo/conformance.log
