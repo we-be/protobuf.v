@@ -36,6 +36,7 @@ pub mut:
 	messages []Message
 	enums    []Enum
 	oneofs   []Oneof
+	reserved Reserved
 }
 
 // arms live in Message.fields (tagged with Field.oneof) so numbering and
@@ -51,6 +52,23 @@ pub mut:
 	name        string
 	values      []EnumValue
 	allow_alias bool // option allow_alias = true; permits repeated value numbers
+	reserved    Reserved
+}
+
+pub struct ReservedRange {
+pub:
+	first i64
+	last  i64
+}
+
+pub struct Reserved {
+pub mut:
+	ranges []ReservedRange
+	names  []string
+}
+
+fn (r &Reserved) contains(number int, name string) bool {
+	return name in r.names || r.ranges.any(number >= it.first && number <= it.last)
 }
 
 pub struct EnumValue {
@@ -402,6 +420,59 @@ pub fn parse(src string) !File {
 	return f
 }
 
+fn (mut p Parser) signed_integer() !i64 {
+	mut sign := 1
+	if p.peek().kind == .punct && p.peek().lit == '-' {
+		p.next()
+		sign = -1
+	}
+	t := p.next()
+	if t.kind != .num {
+		return error('line ${t.line}: expected integer')
+	}
+	return sign * parse_proto_int(t.lit)!
+}
+
+fn (mut p Parser) parse_reserved(mut r Reserved, min i64, max i64) ! {
+	p.next() // reserved
+	names := p.peek().kind == .str
+	for {
+		if names {
+			t := p.next()
+			if t.kind != .str || t.lit in r.names {
+				return error('line ${t.line}: invalid or duplicate reserved name')
+			}
+			r.names << t.lit
+		} else {
+			first := p.signed_integer()!
+			mut last := first
+			if p.peek().kind == .ident && p.peek().lit == 'to' {
+				p.next()
+				if p.peek().kind == .ident && p.peek().lit == 'max' {
+					p.next()
+					last = max
+				} else {
+					last = p.signed_integer()!
+				}
+			}
+			if first < min || last > max || first > last {
+				return error('invalid reserved range ${first} to ${last}')
+			}
+			if r.ranges.any(first <= it.last && last >= it.first) {
+				return error('overlapping reserved ranges')
+			}
+			r.ranges << ReservedRange{first, last}
+		}
+		sep := p.next()
+		if sep.kind == .punct && sep.lit == ';' {
+			return
+		}
+		if sep.kind != .punct || sep.lit != ',' {
+			return error('line ${sep.line}: expected comma or semicolon in reserved declaration')
+		}
+	}
+}
+
 fn (mut p Parser) parse_message() !Message {
 	p.next() // `message`
 	mut m := Message{
@@ -436,7 +507,10 @@ fn (mut p Parser) parse_message() !Message {
 			'enum' {
 				m.enums << p.parse_enum()!
 			}
-			'option', 'reserved' {
+			'reserved' {
+				p.parse_reserved(mut m.reserved, 1, 536870911)!
+			}
+			'option' {
 				p.next()
 				p.skip_to_semi()!
 			}
@@ -489,7 +563,21 @@ fn (mut p Parser) parse_message() !Message {
 		}
 	}
 	mut seen := map[int]bool{}
+	mut names := map[string]bool{}
+	for o in m.oneofs {
+		if o.name in names {
+			return error('message ${m.name}: duplicate name ${o.name}')
+		}
+		names[o.name] = true
+	}
 	for fl in m.fields {
+		if m.reserved.contains(fl.number, fl.name) {
+			return error('message ${m.name}: field ${fl.name} uses reserved name or number')
+		}
+		if fl.name in names {
+			return error('message ${m.name}: duplicate field name ${fl.name}')
+		}
+		names[fl.name] = true
 		if fl.number in seen {
 			return error('message ${m.name}: duplicate field number ${fl.number}')
 		}
@@ -540,6 +628,9 @@ fn (mut p Parser) parse_field() !Field {
 	number := parse_proto_int(num.lit)!
 	if number < 1 || number > 536870911 {
 		return error('line ${num.line}: field number ${number} out of range')
+	}
+	if number >= 19000 && number <= 19999 {
+		return error('line ${num.line}: field numbers 19000 through 19999 are reserved')
 	}
 	fld.number = int(number)
 	mut t2 := p.next()
@@ -702,10 +793,13 @@ fn (mut p Parser) parse_enum() !Enum {
 		if t.kind != .ident {
 			return error('line ${t.line}: unexpected `${t.lit}` in enum ${e.name}')
 		}
-		if t.lit == 'option' || t.lit == 'reserved' {
-			is_opt := t.lit == 'option'
+		if t.lit == 'reserved' {
+			p.parse_reserved(mut e.reserved, -2147483648, 2147483647)!
+			continue
+		}
+		if t.lit == 'option' {
 			p.next()
-			if is_opt && p.peek().kind == .ident && p.peek().lit == 'allow_alias' {
+			if p.peek().kind == .ident && p.peek().lit == 'allow_alias' {
 				p.next()
 				p.expect_punct('=')!
 				value := p.next()
@@ -754,6 +848,16 @@ fn (mut p Parser) parse_enum() !Enum {
 		if !(t2.kind == .punct && t2.lit == ';') {
 			return error('line ${t2.line}: expected `;` after enum value ${name}')
 		}
+	}
+	mut names := map[string]bool{}
+	for val in e.values {
+		if e.reserved.contains(val.number, val.name) {
+			return error('enum ${e.name}: value ${val.name} uses reserved name or number')
+		}
+		if val.name in names {
+			return error('enum ${e.name}: duplicate value name ${val.name}')
+		}
+		names[val.name] = true
 	}
 	if e.values.len == 0 {
 		return error('enum ${e.name} has no values')

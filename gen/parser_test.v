@@ -290,3 +290,43 @@ fn test_enum_alias_option_value() ! {
 	assert f.enums[0].allow_alias
 	generate(f, GenOpts{})!
 }
+
+fn test_message_reserved_numbers() {
+	for body in ['reserved 5; int32 a = 5;', 'int32 a = 7; reserved 5 to 9;',
+		'reserved 536870910 to max; int32 a = 536870911;'] {
+		assert_schema_rejected('syntax = "proto3"; message M { ${body} }')
+	}
+}
+
+fn test_message_reserved_names() {
+	assert_schema_rejected('syntax = "proto3"; message M { int32 a = 1; reserved "a", "b"; }')
+}
+
+fn test_implementation_reserved_field_numbers() {
+	for number in [19000, 19500, 19999] {
+		assert_schema_rejected('syntax = "proto3"; message M { int32 a = ${number}; }')
+	}
+}
+
+fn test_duplicate_schema_names() {
+	assert_schema_rejected('syntax = "proto3"; message M { int32 a = 1; int32 a = 2; }')
+}
+
+fn test_duplicate_enum_names() {
+	assert_schema_rejected('syntax = "proto3"; enum E { option allow_alias = true; A = 0; A = 0; }')
+}
+
+fn test_enum_reserved_values() {
+	for body in ['reserved -3 to -1; Z = 0; A = -2;', 'Z = 0; A = 9; reserved 8 to max;'] {
+		assert_schema_rejected('syntax = "proto3"; enum E { ${body} }')
+	}
+}
+
+fn test_enum_reserved_names() {
+	assert_schema_rejected('syntax = "proto3"; enum E { reserved "A"; Z = 0; A = 1; }')
+}
+
+fn test_unused_reservations() ! {
+	parse('syntax = "proto3"; message M { reserved 5, 7 to 9, 536870910 to max; reserved "old", "gone"; int32 a = 6; int32 b = 18999; int32 c = 20000; }')!
+	parse('syntax = "proto3"; enum E { reserved -3 to -1, 7 to max; reserved "OLD"; Z = 0; A = 6; }')!
+}
