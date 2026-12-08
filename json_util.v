@@ -18,9 +18,20 @@ pub const json_max_depth = 1000
 // Any resolution retains a decoded copy of each enclosing payload.
 pub const json_max_any_depth = 100
 
+// json_parse yields plain json2 values, as code generated before 1.4 expects.
 pub fn json_parse(src string) !json2.Any {
+	return json_parse_as(src, false)
+}
+
+// json_parse_exact keeps the text of a number that is not an exact 64-bit
+// integer (see json_is_number), so an integer field never sees a rounded one.
+pub fn json_parse_exact(src string) !json2.Any {
+	return json_parse_as(src, true)
+}
+
+fn json_parse_as(src string, exact bool) !json2.Any {
 	json_precheck(src)!
-	mut p := JsonParser{ src: src }
+	mut p := JsonParser{ src: src, exact: exact }
 	v := p.value()!
 	p.space()
 	if p.pos != src.len {
@@ -70,7 +81,8 @@ fn json_precheck(src string) ! {
 }
 
 struct JsonParser {
-	src string
+	src   string
+	exact bool
 mut:
 	pos int
 }
@@ -136,6 +148,13 @@ fn (mut p JsonParser) value() !json2.Any {
 				return json2.Any(v)
 			}
 			if v := json_key_u64(s) { return json2.Any(v) }
+			if !p.exact {
+				f := strconv.atof64(s)!
+				if math.is_nan(f) || math.is_inf(f, 0) {
+					return error('protojson: number out of float range')
+				}
+				return json2.Any(f)
+			}
 			// time.Time cannot originate from a JSON token, so object data cannot forge this marker.
 			return json2.Any({
 				'\x00number': json2.Any(s.clone())

@@ -218,7 +218,7 @@ fn test_json_numeric_negative_zero_keeps_float_sign() ! {
 
 fn test_json_numbers_never_round_into_integers() ! {
 	for s in ['-9223372036854775809', '9007199254740993.1', '1.00000000000000000001', '1e-1000'] {
-		a := json_parse(s)!
+		a := json_parse_exact(s)!
 		if _ := json_intv(a) {
 			assert false, s
 		}
@@ -226,5 +226,7 @@ fn test_json_numbers_never_round_into_integers() ! {
 		if _ := json_object(a) {
 			assert false, s
 		}
+		// code generated before 1.4 matches on the json2 type itself
+		assert json_parse(s)! is f64, s
 	}
 }

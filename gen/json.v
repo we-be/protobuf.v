@@ -1,7 +1,6 @@
 module gen
 
 import strings
-import strconv
 
 // Canonical proto3 JSON (protojson) method generator, opt-in via
 // GenOpts.json / vpbgen -json. Each message gets json()/json_value() and
@@ -210,7 +209,7 @@ fn (mut g Gen) emit_json_methods(mut b strings.Builder, vname string, scope []st
 	b.writeln('}')
 	b.writeln('')
 	b.writeln('pub fn ${vname}.from_json(s string) !${vname} {')
-	b.writeln('\treturn ${vname}.from_json_value(protobuf.json_parse(s)!)')
+	b.writeln('\treturn ${vname}.from_json_value(protobuf.json_parse_exact(s)!)')
 	b.writeln('}')
 
 	b.writeln('')
