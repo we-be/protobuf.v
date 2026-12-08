@@ -662,6 +662,21 @@ fn main() {
 			arm := o.pick or { panic('arm lost') }
 			assert arm is Wire_Arm && arm.value.pb_unknown.len == 32000
 		}
+		'wiretype' {
+			// a known number with the wrong wire type is an unknown field, as in
+			// protobuf-go and protoc: int32 as LEN, message as VARINT, packable
+			// repeated as FIXED32
+			for b in [[u8(0x0a), 0x04, 0x12, 0x02, 0x41, 0x42], [u8(0x18), 0x00],
+				[u8(0x35), 0x01, 0x00, 0x00, 0x00]] {
+				w := Wire.decode(b) or { panic(err) }
+				assert w.pb_unknown == b && w.encode() == b
+			}
+			// in a map entry the mistyped key is skipped, leaving key 0
+			m := Wire.decode([u8(0x22), 0x06, 0x0a, 0x02, 0x08, 0x05, 0x10, 0x07]) or {
+				panic(err)
+			}
+			assert m.mi.len == 1 && m.mi[0] == 7
+		}
 		'mapmerge' {
 			// one entry: key '', then value {name: 'a'}, then value {num: 5}
 			w := Wire.decode([u8(0x2a), 0x0b, 0x0a, 0x00, 0x12, 0x03, 0x0a, 0x01, 0x61, 0x12,
@@ -710,6 +725,10 @@ fn test_nested_payload_is_not_copied_per_level() {
 
 fn test_repeated_message_occurrences_merge_in_linear_time() {
 	wire_check('merge')
+}
+
+fn test_mistyped_known_field_is_kept_unknown() {
+	wire_check('wiretype')
 }
 
 fn test_map_entry_message_value_merges() {

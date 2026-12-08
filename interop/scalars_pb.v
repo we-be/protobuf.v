@@ -91,16 +91,21 @@ pub fn (mut m Nested) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.name = d.read_string()!
+				if wt == .len_delim {
+					m.name = d.read_string()!
+					continue
+				}
 			}
 			2 {
-				m.num = d.read_int32()!
+				if wt == .varint {
+					m.num = d.read_int32()!
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -509,52 +514,100 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.a = d.read_int32()!
+				if wt == .varint {
+					m.a = d.read_int32()!
+					continue
+				}
 			}
 			2 {
-				m.b = d.read_int64()!
+				if wt == .varint {
+					m.b = d.read_int64()!
+					continue
+				}
 			}
 			3 {
-				m.c = d.read_uint32()!
+				if wt == .varint {
+					m.c = d.read_uint32()!
+					continue
+				}
 			}
 			4 {
-				m.d = d.read_uint64()!
+				if wt == .varint {
+					m.d = d.read_uint64()!
+					continue
+				}
 			}
 			5 {
-				m.e = d.read_sint32()!
+				if wt == .varint {
+					m.e = d.read_sint32()!
+					continue
+				}
 			}
 			6 {
-				m.f = d.read_sint64()!
+				if wt == .varint {
+					m.f = d.read_sint64()!
+					continue
+				}
 			}
 			7 {
-				m.g = d.read_bool()!
+				if wt == .varint {
+					m.g = d.read_bool()!
+					continue
+				}
 			}
 			8 {
-				m.h = d.read_string()!
+				if wt == .len_delim {
+					m.h = d.read_string()!
+					continue
+				}
 			}
 			9 {
-				m.i = d.read_bytes()!
+				if wt == .len_delim {
+					m.i = d.read_bytes()!
+					continue
+				}
 			}
 			10 {
-				m.j = d.read_float()!
+				if wt == .fixed32 {
+					m.j = d.read_float()!
+					continue
+				}
 			}
 			11 {
-				m.k = d.read_double()!
+				if wt == .fixed64 {
+					m.k = d.read_double()!
+					continue
+				}
 			}
 			12 {
-				m.l = d.read_fixed32()!
+				if wt == .fixed32 {
+					m.l = d.read_fixed32()!
+					continue
+				}
 			}
 			13 {
-				m.m = d.read_fixed64()!
+				if wt == .fixed64 {
+					m.m = d.read_fixed64()!
+					continue
+				}
 			}
 			14 {
-				m.n = d.read_sfixed32()!
+				if wt == .fixed32 {
+					m.n = d.read_sfixed32()!
+					continue
+				}
 			}
 			15 {
-				m.o = d.read_sfixed64()!
+				if wt == .fixed64 {
+					m.o = d.read_sfixed64()!
+					continue
+				}
 			}
 			16 {
-				m.p = unsafe { Color(d.read_int32()!) }
+				if wt == .varint {
+					m.p = unsafe { Color(d.read_int32()!) }
+					continue
+				}
 			}
 			17 {
 				if wt == .len_delim {
@@ -564,143 +617,242 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 					for sub.more() {
 						m.rp << sub.read_int32()!
 					}
-				} else {
+					continue
+				}
+				if wt == .varint {
 					m.rp << d.read_int32()!
+					continue
 				}
 			}
 			18 {
-				m.rs << d.read_string()!
+				if wt == .len_delim {
+					m.rs << d.read_string()!
+					continue
+				}
 			}
 			19 {
-				mut nested_v := m.nested or { Nested{} }
-				nested_v.merge_from(d.read_view()!, depth + 1)!
-				m.nested = nested_v
+				if wt == .len_delim {
+					mut nested_v := m.nested or { Nested{} }
+					nested_v.merge_from(d.read_view()!, depth + 1)!
+					m.nested = nested_v
+					continue
+				}
 			}
 			20 {
-				mut rn_v := Nested{}
-				rn_v.merge_from(d.read_view()!, depth + 1)!
-				m.rn << rn_v
+				if wt == .len_delim {
+					mut rn_v := Nested{}
+					rn_v.merge_from(d.read_view()!, depth + 1)!
+					m.rn << rn_v
+					continue
+				}
 			}
 			21 {
-				mut sub := protobuf.Decoder{
-					buf: d.read_view()!
-				}
-				mut mk := 0
-				mut mv := 0
-				for sub.more() {
-					mf, mw := sub.read_tag()!
-					match mf {
-						1 { mk = sub.read_int32()! }
-						2 { mv = sub.read_int32()! }
-						else { sub.skip(mw)! }
+				if wt == .len_delim {
+					mut sub := protobuf.Decoder{
+						buf: d.read_view()!
 					}
+					mut mk := 0
+					mut mv := 0
+					for sub.more() {
+						mf, mw := sub.read_tag()!
+						match mf {
+							1 {
+								if mw == .varint {
+									mk = sub.read_int32()!
+									continue
+								}
+							}
+							2 {
+								if mw == .varint {
+									mv = sub.read_int32()!
+									continue
+								}
+							}
+							else {}
+						}
+						sub.skip(mw)!
+					}
+					m.mi[mk] = mv
+					continue
 				}
-				m.mi[mk] = mv
 			}
 			22 {
-				mut sub := protobuf.Decoder{
-					buf: d.read_view()!
-				}
-				mut mk := ''
-				mut mv := ''
-				for sub.more() {
-					mf, mw := sub.read_tag()!
-					match mf {
-						1 { mk = sub.read_string()! }
-						2 { mv = sub.read_string()! }
-						else { sub.skip(mw)! }
+				if wt == .len_delim {
+					mut sub := protobuf.Decoder{
+						buf: d.read_view()!
 					}
+					mut mk := ''
+					mut mv := ''
+					for sub.more() {
+						mf, mw := sub.read_tag()!
+						match mf {
+							1 {
+								if mw == .len_delim {
+									mk = sub.read_string()!
+									continue
+								}
+							}
+							2 {
+								if mw == .len_delim {
+									mv = sub.read_string()!
+									continue
+								}
+							}
+							else {}
+						}
+						sub.skip(mw)!
+					}
+					m.ms[mk] = mv
+					continue
 				}
-				m.ms[mk] = mv
 			}
 			23 {
-				mut sub := protobuf.Decoder{
-					buf: d.read_view()!
-				}
-				mut mk := ''
-				mut mv := Nested{}
-				for sub.more() {
-					mf, mw := sub.read_tag()!
-					match mf {
-						1 { mk = sub.read_string()! }
-						2 { mv.merge_from(sub.read_view()!, depth + 1)! }
-						else { sub.skip(mw)! }
+				if wt == .len_delim {
+					mut sub := protobuf.Decoder{
+						buf: d.read_view()!
 					}
+					mut mk := ''
+					mut mv := Nested{}
+					for sub.more() {
+						mf, mw := sub.read_tag()!
+						match mf {
+							1 {
+								if mw == .len_delim {
+									mk = sub.read_string()!
+									continue
+								}
+							}
+							2 {
+								if mw == .len_delim {
+									mv.merge_from(sub.read_view()!, depth + 1)!
+									continue
+								}
+							}
+							else {}
+						}
+						sub.skip(mw)!
+					}
+					m.mn[mk] = mv
+					continue
 				}
-				m.mn[mk] = mv
 			}
 			24 {
-				mut sub := protobuf.Decoder{
-					buf: d.read_view()!
-				}
-				mut mk := u32(0)
-				mut mv := unsafe { Color(0) }
-				for sub.more() {
-					mf, mw := sub.read_tag()!
-					match mf {
-						1 { mk = sub.read_uint32()! }
-						2 { mv = unsafe { Color(sub.read_int32()!) } }
-						else { sub.skip(mw)! }
+				if wt == .len_delim {
+					mut sub := protobuf.Decoder{
+						buf: d.read_view()!
 					}
+					mut mk := u32(0)
+					mut mv := unsafe { Color(0) }
+					for sub.more() {
+						mf, mw := sub.read_tag()!
+						match mf {
+							1 {
+								if mw == .varint {
+									mk = sub.read_uint32()!
+									continue
+								}
+							}
+							2 {
+								if mw == .varint {
+									mv = unsafe { Color(sub.read_int32()!) }
+									continue
+								}
+							}
+							else {}
+						}
+						sub.skip(mw)!
+					}
+					m.mc[mk] = mv
+					continue
 				}
-				m.mc[mk] = mv
 			}
 			25 {
-				mut sub := protobuf.Decoder{
-					buf: d.read_view()!
-				}
-				mut mk := i64(0)
-				mut mv := false
-				for sub.more() {
-					mf, mw := sub.read_tag()!
-					match mf {
-						1 { mk = sub.read_sint64()! }
-						2 { mv = sub.read_bool()! }
-						else { sub.skip(mw)! }
+				if wt == .len_delim {
+					mut sub := protobuf.Decoder{
+						buf: d.read_view()!
 					}
+					mut mk := i64(0)
+					mut mv := false
+					for sub.more() {
+						mf, mw := sub.read_tag()!
+						match mf {
+							1 {
+								if mw == .varint {
+									mk = sub.read_sint64()!
+									continue
+								}
+							}
+							2 {
+								if mw == .varint {
+									mv = sub.read_bool()!
+									continue
+								}
+							}
+							else {}
+						}
+						sub.skip(mw)!
+					}
+					m.mb[mk] = mv
+					continue
 				}
-				m.mb[mk] = mv
 			}
 			26 {
-				m.choice = Scalars_Ci{
-					value: d.read_int32()!
+				if wt == .varint {
+					m.choice = Scalars_Ci{
+						value: d.read_int32()!
+					}
+					continue
 				}
 			}
 			27 {
-				m.choice = Scalars_Cs{
-					value: d.read_string()!
+				if wt == .len_delim {
+					m.choice = Scalars_Cs{
+						value: d.read_string()!
+					}
+					continue
 				}
 			}
 			28 {
-				mut cn_v := Nested{}
-				if cur := m.choice {
-					if cur is Scalars_Cn {
-						cn_v = cur.value
+				if wt == .len_delim {
+					mut cn_v := Nested{}
+					if cur := m.choice {
+						if cur is Scalars_Cn {
+							cn_v = cur.value
+						}
 					}
-				}
-				cn_v.merge_from(d.read_view()!, depth + 1)!
-				m.choice = Scalars_Cn{
-					value: cn_v
+					cn_v.merge_from(d.read_view()!, depth + 1)!
+					m.choice = Scalars_Cn{
+						value: cn_v
+					}
+					continue
 				}
 			}
 			29 {
-				mut ts_v := m.ts or { GoogleProtobuf_Timestamp{} }
-				ts_v.merge_from(d.read_view()!, depth + 1)!
-				m.ts = ts_v
+				if wt == .len_delim {
+					mut ts_v := m.ts or { GoogleProtobuf_Timestamp{} }
+					ts_v.merge_from(d.read_view()!, depth + 1)!
+					m.ts = ts_v
+					continue
+				}
 			}
 			30 {
-				m.renamed_field = d.read_string()!
+				if wt == .len_delim {
+					m.renamed_field = d.read_string()!
+					continue
+				}
 			}
 			31 {
-				mut packed_v := m.packed or { GoogleProtobuf_Any{} }
-				packed_v.merge_from(d.read_view()!, depth + 1)!
-				m.packed = packed_v
+				if wt == .len_delim {
+					mut packed_v := m.packed or { GoogleProtobuf_Any{} }
+					packed_v.merge_from(d.read_view()!, depth + 1)!
+					m.packed = packed_v
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -1131,16 +1283,21 @@ pub fn (mut m GoogleProtobuf_Timestamp) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.seconds = d.read_int64()!
+				if wt == .varint {
+					m.seconds = d.read_int64()!
+					continue
+				}
 			}
 			2 {
-				m.nanos = d.read_int32()!
+				if wt == .varint {
+					m.nanos = d.read_int32()!
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -1270,16 +1427,21 @@ pub fn (mut m GoogleProtobuf_Any) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.type_url = d.read_string()!
+				if wt == .len_delim {
+					m.type_url = d.read_string()!
+					continue
+				}
 			}
 			2 {
-				m.value = d.read_bytes()!
+				if wt == .len_delim {
+					m.value = d.read_bytes()!
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 

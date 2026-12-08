@@ -815,11 +815,11 @@ fn (mut g Gen) emit_message(mut b strings.Builder, path []string, m Message) ! {
 		for fld in fields {
 			g.emit_decode_field(mut b, scope, vname, fld)!
 		}
-		b.writeln('\t\t\telse {')
-		b.writeln('\t\t\t\td.skip(wt)!')
-		b.writeln('\t\t\t\tm.pb_unknown << d.buf[tag_start..d.pos]')
-		b.writeln('\t\t\t}')
+		b.writeln('\t\t\telse {}')
 		b.writeln('\t\t}')
+		// an unknown number, or a known one with the wrong wire type
+		b.writeln('\t\td.skip(wt)!')
+		b.writeln('\t\tm.pb_unknown << d.buf[tag_start..d.pos]')
 	}
 	b.writeln('\t}')
 	b.writeln('}')
@@ -1173,10 +1173,41 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 	}
 }
 
+// the wire type a field's values arrive with. A known number carrying any
+// other is an unknown field, as protobuf-go and protoc treat it: reading it
+// as the schema's type would make two parsers disagree on the same bytes.
+fn wire_type_of(t string, kind FieldKind) string {
+	if kind == .message {
+		return 'len_delim'
+	}
+	if kind == .enum_ {
+		return 'varint'
+	}
+	return match t {
+		'fixed32', 'sfixed32', 'float' { 'fixed32' }
+		'fixed64', 'sfixed64', 'double' { 'fixed64' }
+		'string', 'bytes' { 'len_delim' }
+		else { 'varint' }
+	}
+}
+
+// one decode case: the body runs only for its wire type, then the loop moves
+// on; a tag that matches no case falls through to the unknown-field path
+fn wt_case(wt_var string, wt string, body []string) []string {
+	mut out := ['if ${wt_var} == .${wt} {']
+	for line in body {
+		out << '\t' + line
+	}
+	out << '\tcontinue'
+	out << '}'
+	return out
+}
+
 fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname string, fld Field) ! {
 	info := g.field_info(scope, vname, fld)!
 	name := sanitize(fld.name)
-	n := fld.number
+	wt := wire_type_of(fld.typ, info.kind)
+	mut lines := []string{}
 	if fld.oneof != '' {
 		of := sanitize(fld.oneof)
 		arm := '${vname}_${camel(fld.name)}'
@@ -1184,133 +1215,116 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 			// a message oneof arm merges with a prior value of the SAME arm;
 			// a different prior arm is replaced (merge with empty = the new one)
 			deref, addr := if g.is_boxed(scope, fld.number) { '*', '&' } else { '', '' }
-			b.writeln('\t\t\t${n} {')
-			b.writeln('\t\t\t\tmut ${name}_v := ${info.vtype}{}')
-			b.writeln('\t\t\t\tif cur := m.${of} {')
-			b.writeln('\t\t\t\t\tif cur is ${arm} {')
-			b.writeln('\t\t\t\t\t\t${name}_v = ${deref}cur.value')
-			b.writeln('\t\t\t\t\t}')
-			b.writeln('\t\t\t\t}')
-			b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
-			b.writeln('\t\t\t\tm.${of} = ${arm}{')
-			b.writeln('\t\t\t\t\tvalue: ${addr}${name}_v')
-			b.writeln('\t\t\t\t}')
-			b.writeln('\t\t\t}')
-			return
+			lines << wt_case('wt', wt, [
+				'mut ${name}_v := ${info.vtype}{}',
+				'if cur := m.${of} {',
+				'\tif cur is ${arm} {',
+				'\t\t${name}_v = ${deref}cur.value',
+				'\t}',
+				'}',
+				'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+				'm.${of} = ${arm}{',
+				'\tvalue: ${addr}${name}_v',
+				'}',
+			])
+		} else {
+			arm_read := if info.kind == .enum_ {
+				'unsafe { ${info.vtype}(d.read_int32()!) }'
+			} else {
+				'd.${scalar_reader(fld.typ)}()!'
+			}
+			lines << wt_case('wt', wt, ['m.${of} = ${arm}{', '\tvalue: ${arm_read}', '}'])
 		}
-		arm_read := match info.kind {
-			.scalar { 'd.${scalar_reader(fld.typ)}()!' }
-			.enum_ { 'unsafe { ${info.vtype}(d.read_int32()!) }' }
-			.message { '' }
-		}
-		b.writeln('\t\t\t${n} {')
-		b.writeln('\t\t\t\tm.${of} = ${arm}{')
-		b.writeln('\t\t\t\t\tvalue: ${arm_read}')
-		b.writeln('\t\t\t\t}')
-		b.writeln('\t\t\t}')
-		return
-	}
-	if fld.is_map {
+	} else if fld.is_map {
 		val_zero := match info.kind {
 			.scalar { zero_literal(fld.typ) }
 			.enum_ { 'unsafe { ${info.vtype}(0) }' }
 			.message { '${info.vtype}{}' }
 		}
-		val_read := match info.kind {
-			.scalar { 'sub.${scalar_reader(fld.typ)}()!' }
-			.enum_ { 'unsafe { ${info.vtype}(sub.read_int32()!) }' }
-			.message { '' }
-		}
 		// a value field repeated inside one entry merges, like any message field
-		val_stmt := if info.kind == .message {
-			'mv.merge_from(sub.read_view()!, depth + 1)!'
-		} else {
-			'mv = ${val_read}'
+		val_stmt := match info.kind {
+			.scalar { 'mv = sub.${scalar_reader(fld.typ)}()!' }
+			.enum_ { 'mv = unsafe { ${info.vtype}(sub.read_int32()!) }' }
+			.message { 'mv.merge_from(sub.read_view()!, depth + 1)!' }
 		}
-		// missing key or value fields fall back to zero values; last entry
-		// wins on duplicate keys, both per the proto3 spec
-		b.writeln('\t\t\t${n} {')
-		b.writeln('\t\t\t\tmut sub := protobuf.Decoder{')
-		b.writeln('\t\t\t\t\tbuf: d.read_view()!')
-		b.writeln('\t\t\t\t}')
-		b.writeln('\t\t\t\tmut mk := ${map_key_zero(fld.key_typ)}')
-		b.writeln('\t\t\t\tmut mv := ${val_zero}')
-		b.writeln('\t\t\t\tfor sub.more() {')
-		b.writeln('\t\t\t\t\tmf, mw := sub.read_tag()!')
-		b.writeln('\t\t\t\t\tmatch mf {')
-		b.writeln('\t\t\t\t\t\t1 { mk = ${map_key_read(fld.key_typ)} }')
-		b.writeln('\t\t\t\t\t\t2 { ${val_stmt} }')
-		b.writeln('\t\t\t\t\t\telse { sub.skip(mw)! }')
-		b.writeln('\t\t\t\t\t}')
-		b.writeln('\t\t\t\t}')
-		b.writeln('\t\t\t\tm.${name}[mk] = mv')
-		b.writeln('\t\t\t}')
-		return
-	}
-	if fld.label == .repeated {
+		// missing or mistyped key and value fields leave zero values; last
+		// entry wins on duplicate keys, both per the proto3 spec
+		mut entry := [
+			'mut sub := protobuf.Decoder{',
+			'\tbuf: d.read_view()!',
+			'}',
+			'mut mk := ${map_key_zero(fld.key_typ)}',
+			'mut mv := ${val_zero}',
+			'for sub.more() {',
+			'\tmf, mw := sub.read_tag()!',
+			'\tmatch mf {',
+			'\t\t1 {',
+		]
+		key_case := wt_case('mw', wire_type_of(fld.key_typ, .scalar), ['mk = ${map_key_read(fld.key_typ)}'])
+		entry << key_case.map('\t\t\t' + it)
+		entry << ['\t\t}', '\t\t2 {']
+		entry << wt_case('mw', wt, [val_stmt]).map('\t\t\t' + it)
+		entry << ['\t\t}', '\t\telse {}', '\t}', '\tsub.skip(mw)!', '}', 'm.${name}[mk] = mv']
+		lines << wt_case('wt', 'len_delim', entry)
+	} else if fld.label == .repeated {
 		if info.kind == .message {
-			b.writeln('\t\t\t${n} {')
-			b.writeln('\t\t\t\tmut ${name}_v := ${info.vtype}{}')
-			b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
-			b.writeln('\t\t\t\tm.${name} << ${name}_v')
-			b.writeln('\t\t\t}')
-			return
-		}
-		elem_d := if info.kind == .enum_ {
-			'unsafe { ${info.vtype}(d.read_int32()!) }'
-		} else {
-			'd.${scalar_reader(fld.typ)}()!'
-		}
-		if is_packable(fld.typ) || info.kind == .enum_ {
+			lines << wt_case('wt', wt, [
+				'mut ${name}_v := ${info.vtype}{}',
+				'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+				'm.${name} << ${name}_v',
+			])
+		} else if is_packable(fld.typ) || info.kind == .enum_ {
+			elem_d, elem_sub := if info.kind == .enum_ {
+				'unsafe { ${info.vtype}(d.read_int32()!) }', 'unsafe { ${info.vtype}(sub.read_int32()!) }'
+			} else {
+				'd.${scalar_reader(fld.typ)}()!', 'sub.${scalar_reader(fld.typ)}()!'
+			}
 			// proto3 parsers accept packed and expanded encodings
-			elem_sub := if info.kind == .enum_ {
-				'unsafe { ${info.vtype}(sub.read_int32()!) }'
-			} else {
-				'sub.${scalar_reader(fld.typ)}()!'
-			}
-			b.writeln('\t\t\t${n} {')
-			b.writeln('\t\t\t\tif wt == .len_delim {')
-			b.writeln('\t\t\t\t\tmut sub := protobuf.Decoder{')
-			b.writeln('\t\t\t\t\t\tbuf: d.read_view()!')
-			b.writeln('\t\t\t\t\t}')
-			b.writeln('\t\t\t\t\tfor sub.more() {')
-			b.writeln('\t\t\t\t\t\tm.${name} << ${elem_sub}')
-			b.writeln('\t\t\t\t\t}')
-			b.writeln('\t\t\t\t} else {')
-			b.writeln('\t\t\t\t\tm.${name} << ${elem_d}')
-			b.writeln('\t\t\t\t}')
-			b.writeln('\t\t\t}')
+			lines << wt_case('wt', 'len_delim', [
+				'mut sub := protobuf.Decoder{',
+				'\tbuf: d.read_view()!',
+				'}',
+				'for sub.more() {',
+				'\tm.${name} << ${elem_sub}',
+				'}',
+			])
+			lines << wt_case('wt', wt, ['m.${name} << ${elem_d}'])
 		} else {
-			b.writeln('\t\t\t${n} {')
-			b.writeln('\t\t\t\tm.${name} << ${elem_d}')
-			b.writeln('\t\t\t}')
+			lines << wt_case('wt', wt, ['m.${name} << d.${scalar_reader(fld.typ)}()!'])
 		}
-		return
-	}
-	b.writeln('\t\t\t${n} {')
-	match info.kind {
-		.message {
-			// proto3 merges repeated occurrences of a message field: decode the
-			// new bytes into a copy of the current value
-			if g.is_boxed(scope, fld.number) {
-				b.writeln('\t\t\t\tmut ${name}_v := ${info.vtype}{}')
-				b.writeln('\t\t\t\tif old := m.${name} {')
-				b.writeln('\t\t\t\t\t${name}_v = *old')
-				b.writeln('\t\t\t\t}')
-				b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
-				b.writeln('\t\t\t\tm.${name} = &${name}_v')
-			} else {
-				b.writeln('\t\t\t\tmut ${name}_v := m.${name} or { ${info.vtype}{} }')
-				b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
-				b.writeln('\t\t\t\tm.${name} = ${name}_v')
+	} else {
+		match info.kind {
+			.message {
+				// proto3 merges repeated occurrences of a message field: decode
+				// the new bytes into a copy of the current value
+				if g.is_boxed(scope, fld.number) {
+					lines << wt_case('wt', wt, [
+						'mut ${name}_v := ${info.vtype}{}',
+						'if old := m.${name} {',
+						'\t${name}_v = *old',
+						'}',
+						'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+						'm.${name} = &${name}_v',
+					])
+				} else {
+					lines << wt_case('wt', wt, [
+						'mut ${name}_v := m.${name} or { ${info.vtype}{} }',
+						'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+						'm.${name} = ${name}_v',
+					])
+				}
+			}
+			.enum_ {
+				lines << wt_case('wt', wt, ['m.${name} = unsafe { ${info.vtype}(d.read_int32()!) }'])
+			}
+			.scalar {
+				lines << wt_case('wt', wt, ['m.${name} = d.${scalar_reader(fld.typ)}()!'])
 			}
 		}
-		.enum_ {
-			b.writeln('\t\t\t\tm.${name} = unsafe { ${info.vtype}(d.read_int32()!) }')
-		}
-		.scalar {
-			b.writeln('\t\t\t\tm.${name} = d.${scalar_reader(fld.typ)}()!')
-		}
+	}
+	b.writeln('\t\t\t${fld.number} {')
+	for line in lines {
+		b.writeln('\t\t\t\t' + line)
 	}
 	b.writeln('\t\t\t}')
 }

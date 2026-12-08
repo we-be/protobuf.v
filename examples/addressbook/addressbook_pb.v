@@ -82,24 +82,35 @@ pub fn (mut m Person) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.name = d.read_string()!
+				if wt == .len_delim {
+					m.name = d.read_string()!
+					continue
+				}
 			}
 			2 {
-				m.id = d.read_int32()!
+				if wt == .varint {
+					m.id = d.read_int32()!
+					continue
+				}
 			}
 			3 {
-				m.email = d.read_string()!
+				if wt == .len_delim {
+					m.email = d.read_string()!
+					continue
+				}
 			}
 			4 {
-				mut phones_v := Person_PhoneNumber{}
-				phones_v.merge_from(d.read_view()!, depth + 1)!
-				m.phones << phones_v
+				if wt == .len_delim {
+					mut phones_v := Person_PhoneNumber{}
+					phones_v.merge_from(d.read_view()!, depth + 1)!
+					m.phones << phones_v
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -159,16 +170,21 @@ pub fn (mut m Person_PhoneNumber) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.number = d.read_string()!
+				if wt == .len_delim {
+					m.number = d.read_string()!
+					continue
+				}
 			}
 			2 {
-				m.type_ = unsafe { Person_PhoneType(d.read_int32()!) }
+				if wt == .varint {
+					m.type_ = unsafe { Person_PhoneType(d.read_int32()!) }
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -223,14 +239,16 @@ pub fn (mut m AddressBook) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				mut people_v := Person{}
-				people_v.merge_from(d.read_view()!, depth + 1)!
-				m.people << people_v
+				if wt == .len_delim {
+					mut people_v := Person{}
+					people_v.merge_from(d.read_view()!, depth + 1)!
+					m.people << people_v
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }

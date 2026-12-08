@@ -67,16 +67,21 @@ pub fn (mut m PhoneNumber) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.number = d.read_string()!
+				if wt == .len_delim {
+					m.number = d.read_string()!
+					continue
+				}
 			}
 			2 {
-				m.type_ = unsafe { PhoneType(d.read_int32()!) }
+				if wt == .varint {
+					m.type_ = unsafe { PhoneType(d.read_int32()!) }
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -264,27 +269,48 @@ pub fn (mut m Person) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.name = d.read_string()!
+				if wt == .len_delim {
+					m.name = d.read_string()!
+					continue
+				}
 			}
 			2 {
-				m.id = d.read_int32()!
+				if wt == .varint {
+					m.id = d.read_int32()!
+					continue
+				}
 			}
 			3 {
-				m.email = d.read_string()!
+				if wt == .len_delim {
+					m.email = d.read_string()!
+					continue
+				}
 			}
 			4 {
-				mut phones_v := PhoneNumber{}
-				phones_v.merge_from(d.read_view()!, depth + 1)!
-				m.phones << phones_v
+				if wt == .len_delim {
+					mut phones_v := PhoneNumber{}
+					phones_v.merge_from(d.read_view()!, depth + 1)!
+					m.phones << phones_v
+					continue
+				}
 			}
 			5 {
-				m.active = d.read_bool()!
+				if wt == .varint {
+					m.active = d.read_bool()!
+					continue
+				}
 			}
 			6 {
-				m.score = d.read_double()!
+				if wt == .fixed64 {
+					m.score = d.read_double()!
+					continue
+				}
 			}
 			7 {
-				m.last_seen = d.read_uint64()!
+				if wt == .varint {
+					m.last_seen = d.read_uint64()!
+					continue
+				}
 			}
 			8 {
 				if wt == .len_delim {
@@ -294,62 +320,101 @@ pub fn (mut m Person) merge_from(buf []u8, depth int) ! {
 					for sub.more() {
 						m.tags << sub.read_int64()!
 					}
-				} else {
+					continue
+				}
+				if wt == .varint {
 					m.tags << d.read_int64()!
+					continue
 				}
 			}
 			9 {
-				mut sub := protobuf.Decoder{
-					buf: d.read_view()!
-				}
-				mut mk := ''
-				mut mv := ''
-				for sub.more() {
-					mf, mw := sub.read_tag()!
-					match mf {
-						1 { mk = sub.read_string()! }
-						2 { mv = sub.read_string()! }
-						else { sub.skip(mw)! }
+				if wt == .len_delim {
+					mut sub := protobuf.Decoder{
+						buf: d.read_view()!
 					}
+					mut mk := ''
+					mut mv := ''
+					for sub.more() {
+						mf, mw := sub.read_tag()!
+						match mf {
+							1 {
+								if mw == .len_delim {
+									mk = sub.read_string()!
+									continue
+								}
+							}
+							2 {
+								if mw == .len_delim {
+									mv = sub.read_string()!
+									continue
+								}
+							}
+							else {}
+						}
+						sub.skip(mw)!
+					}
+					m.metadata[mk] = mv
+					continue
 				}
-				m.metadata[mk] = mv
 			}
 			10 {
-				mut sub := protobuf.Decoder{
-					buf: d.read_view()!
-				}
-				mut mk := 0
-				mut mv := i64(0)
-				for sub.more() {
-					mf, mw := sub.read_tag()!
-					match mf {
-						1 { mk = sub.read_int32()! }
-						2 { mv = sub.read_int64()! }
-						else { sub.skip(mw)! }
+				if wt == .len_delim {
+					mut sub := protobuf.Decoder{
+						buf: d.read_view()!
 					}
+					mut mk := 0
+					mut mv := i64(0)
+					for sub.more() {
+						mf, mw := sub.read_tag()!
+						match mf {
+							1 {
+								if mw == .varint {
+									mk = sub.read_int32()!
+									continue
+								}
+							}
+							2 {
+								if mw == .varint {
+									mv = sub.read_int64()!
+									continue
+								}
+							}
+							else {}
+						}
+						sub.skip(mw)!
+					}
+					m.counters[mk] = mv
+					continue
 				}
-				m.counters[mk] = mv
 			}
 			11 {
-				mut seen_at_v := m.seen_at or { GoogleProtobuf_Timestamp{} }
-				seen_at_v.merge_from(d.read_view()!, depth + 1)!
-				m.seen_at = seen_at_v
+				if wt == .len_delim {
+					mut seen_at_v := m.seen_at or { GoogleProtobuf_Timestamp{} }
+					seen_at_v.merge_from(d.read_view()!, depth + 1)!
+					m.seen_at = seen_at_v
+					continue
+				}
 			}
 			12 {
-				m.contact = Person_Handle{
-					value: d.read_string()!
+				if wt == .len_delim {
+					m.contact = Person_Handle{
+						value: d.read_string()!
+					}
+					continue
 				}
 			}
 			13 {
-				m.contact = Person_Ext{
-					value: d.read_int64()!
+				if wt == .varint {
+					m.contact = Person_Ext{
+						value: d.read_int64()!
+					}
+					continue
 				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -404,15 +469,17 @@ pub fn (mut m AddressBook) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				mut people_v := Person{}
-				people_v.merge_from(d.read_view()!, depth + 1)!
-				m.people << people_v
+				if wt == .len_delim {
+					mut people_v := Person{}
+					people_v.merge_from(d.read_view()!, depth + 1)!
+					m.people << people_v
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
@@ -472,16 +539,21 @@ pub fn (mut m GoogleProtobuf_Timestamp) merge_from(buf []u8, depth int) ! {
 		field, wt := d.read_tag()!
 		match field {
 			1 {
-				m.seconds = d.read_int64()!
+				if wt == .varint {
+					m.seconds = d.read_int64()!
+					continue
+				}
 			}
 			2 {
-				m.nanos = d.read_int32()!
+				if wt == .varint {
+					m.nanos = d.read_int32()!
+					continue
+				}
 			}
-			else {
-				d.skip(wt)!
-				m.pb_unknown << d.buf[tag_start..d.pos]
-			}
+			else {}
 		}
+		d.skip(wt)!
+		m.pb_unknown << d.buf[tag_start..d.pos]
 	}
 }
 
