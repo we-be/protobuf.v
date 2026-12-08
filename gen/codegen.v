@@ -1178,9 +1178,10 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 			b.writeln('\t}')
 			return
 		}
-		// fixed-width scalar values never reference v in the size expr
+		// constant-width keys and values are absent from the size expression
+		kvar := if packed_elem_width(fld.key_typ) > 0 { '_' } else { 'k' }
 		vvar := if info.kind == .scalar && packed_elem_width(fld.typ) > 0 { '_' } else { 'v' }
-		b.writeln('\tfor k, ${vvar} in m.${name} {')
+		b.writeln('\tfor ${kvar}, ${vvar} in m.${name} {')
 		b.writeln('\t\tn += protobuf.len_field_len(${n}, ${map_entry_size_expr(fld, info, 'v.encoded_size()')})')
 		b.writeln('\t}')
 		return

@@ -783,3 +783,48 @@ fn test_deep_chain_encodes_in_linear_time() {
 fn test_int32_with_zero_low_bits_is_the_default() {
 	wire_check('int32range')
 }
+
+fn test_constant_size_map_keys_prod() ! {
+	f := parse('syntax = "proto3";
+message Child { int32 n = 1; }
+message Maps {
+	map<bool, int32> flags = 1;
+	map<fixed32, string> names = 2;
+	map<sfixed32, int32> signed32 = 3;
+	map<fixed64, int32> unsigned64 = 4;
+	map<sfixed64, bool> signed64 = 5;
+	map<bool, Child> children = 6;
+}')!
+	mut failures := []string{}
+	for json in [false, true] {
+		dir := os.join_path(os.temp_dir(), 'vpbgen_map_keys_${json}_${os.getpid()}')
+		os.mkdir_all(dir)!
+		defer { os.rmdir_all(dir) or {} }
+		os.write_file(os.join_path(dir, 'maps_pb.v'), generate(f, GenOpts{ json: json })!)!
+		json_check := if json {
+			'assert (Maps.from_json(m.json() or { panic(err) }) or { panic(err) }).encode() == b'
+		} else {
+			''
+		}
+		os.write_file(os.join_path(dir, 'main.v'), 'fn main() {
+	m := Maps{
+		flags: {1: 7}
+		names: {u32(5): "x"}
+		signed32: {-3: 8}
+		unsigned64: {u64(9): 4}
+		signed64: {i64(-5): true}
+		children: {0: Child{n: 2}}
+	}
+	b := m.encode()
+	assert m.encoded_size() == b.len
+	assert (Maps.decode(b) or { panic(err) }).encode() == b
+	${json_check}
+}')!
+		vexe := os.getenv_opt('VEXE') or { 'v' }
+		res := os.exec([vexe, '-prod', 'run', dir])
+		if res.exit_code != 0 {
+			failures << 'json=${json}: ${res.output}'
+		}
+	}
+	assert failures.len == 0, failures.join('\n')
+}
