@@ -161,7 +161,9 @@ fn json_program(schema string, program string) ! {
 	os.write_file(os.join_path(dir, 'j_pb.v'), generate_set(fs, GenOpts{ json: true })!)!
 	os.write_file(os.join_path(dir, 'main.v'), program)!
 	vexe := os.getenv_opt('VEXE') or { 'v' }
-	res := os.exec([vexe, 'run', dir])
+	// -nocache: on macOS, V's module cache (0.5.2 and 0.5.3) leaves a result
+	// typedef out of one of these programs when it is built after the others
+	res := os.exec([vexe, '-nocache', 'run', dir])
 	assert res.exit_code == 0, res.output
 }
 
