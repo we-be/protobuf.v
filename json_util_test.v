@@ -144,3 +144,43 @@ fn test_bytes_reject_what_is_not_base64() {
 		}
 	}
 }
+
+fn test_json_type_key_is_data() ! {
+	o := json_object(json_parse('{"_type":"Null","x":1}')!)!
+	assert o.len == 2
+	assert json_stringv((o['_type'] or { panic('missing key') }))! == 'Null'
+}
+
+fn test_json_integer_literals_are_exact() ! {
+	for src in ['9007199254740993', '9007199254740993.0', '9007199254740993e0', '9223372036854775807'] {
+		assert json_intv(json_parse(src)!)! == json_key_i64(src)!
+	}
+	assert json_intv(json_parse('9007199254740993')!)! == i64(9007199254740993)
+	assert json_intv(json2.Any('9007199254740993.0'))! == i64(9007199254740993)
+	assert json_uintv(json_parse('18446744073709551615')!)! == u64(18446744073709551615)
+}
+
+fn test_json_integer_upper_bounds_are_exclusive() {
+	for src in ['18446744073709551616', '18446744073709551616.0'] {
+		if _ := json_uintv(json2.Any(src)) {
+			assert false, src
+		}
+		if a := json_parse(src) {
+			if _ := json_uintv(a) {
+				assert false, src
+			}
+		}
+	}
+	if _ := json_intv(json2.Any(f64(9223372036854775808.0))) {
+		assert false
+	}
+}
+
+fn test_json_strings_validate_unicode() ! {
+	for src in ['"\xff"', '"\\ud800"', '"\\udc00"', '"\\ud800\\u0041"'] {
+		if _ := json_parse(src) {
+			assert false, src.bytes().hex()
+		}
+	}
+	assert json_stringv(json_parse('"\\ud83d\\ude00"')!)! == '😀'
+}

@@ -2,6 +2,7 @@ module protobuf
 
 import json2
 import encoding.base64
+import encoding.utf8
 import math
 import strconv
 import time
@@ -11,19 +12,21 @@ import time
 // numbers or strings, floats as numbers or "NaN"/"Infinity" strings,
 // bytes as standard or URL-safe base64.
 
-// deeper nesting than any real message, far below the ~10k depth where
-// json2's recursive parser segfaults (upstream issue)
+// Bound recursive JSON processing on untrusted input.
 pub const json_max_depth = 1000
 
 pub fn json_parse(src string) !json2.Any {
 	json_precheck(src)!
-	return json2.decode[json2.Any](src)
+	mut p := JsonParser{ src: src }
+	v := p.value()!
+	p.space()
+	if p.pos != src.len {
+		return error('protojson: trailing JSON data')
+	}
+	return v
 }
 
-// iterative structural pre-scan, guarding two json2 pathologies on
-// hostile input: its recursive parser segfaults around 10k nesting, and
-// an unterminated array inside an object (`{"a":[1,21`) loops forever.
-// Reject both classes before json2 sees them.
+// Reject excessive nesting before entering the recursive scanner.
 fn json_precheck(src string) ! {
 	mut depth := 0
 	mut in_str := false
@@ -61,21 +64,140 @@ fn json_precheck(src string) ! {
 	if depth != 0 || in_str {
 		return error('protojson: truncated document')
 	}
-	// A bare top-level scalar (number / true / false / null) or an empty
-	// document can drive json2 past EOF and crash its error formatter (a
-	// substr underflow, json2 check.v). Containers and strings were just
-	// validated as balanced+terminated, so json2 stops at their close; only
-	// bare scalars and the empty document need a full check here.
-	body := src.trim_space()
-	if body == '' {
-		return error('protojson: empty JSON document')
+}
+
+struct JsonParser {
+	src string
+mut:
+	pos int
+}
+
+fn (mut p JsonParser) space() {
+	for p.pos < p.src.len && p.src[p.pos] in [` `, `\t`, `\r`, `\n`] { p.pos++ }
+}
+
+fn (mut p JsonParser) take(c u8) bool {
+	p.space()
+	if p.pos < p.src.len && p.src[p.pos] == c {
+		p.pos++
+		return true
 	}
-	c0 := body[0]
-	if c0 != `{` && c0 != `[` && c0 != `"` {
-		if body != 'true' && body != 'false' && body != 'null' && !is_json_number(body) {
-			return error('protojson: not a valid JSON value')
+	return false
+}
+
+fn (mut p JsonParser) value() !json2.Any {
+	p.space()
+	if p.pos >= p.src.len { return error('protojson: missing value') }
+	match p.src[p.pos] {
+		`"` { return json2.Any(p.string_token()!) }
+		`{` {
+			p.pos++
+			mut obj := map[string]json2.Any{}
+			if p.take(`}`) { return json2.Any(obj) }
+			for {
+				key := p.string_token()!
+				if key in obj { return error('protojson: duplicate object key') }
+				if !p.take(`:`) { return error('protojson: missing colon') }
+				obj[key] = p.value()!
+				if p.take(`}`) { break }
+				if !p.take(`,`) { return error('protojson: missing comma') }
+			}
+			return json2.Any(obj)
+		}
+		`[` {
+			p.pos++
+			mut arr := []json2.Any{}
+			if p.take(`]`) { return json2.Any(arr) }
+			for {
+				arr << p.value()!
+				if p.take(`]`) { break }
+				if !p.take(`,`) { return error('protojson: missing comma') }
+			}
+			return json2.Any(arr)
+		}
+		else {
+			start := p.pos
+			for p.pos < p.src.len && p.src[p.pos] !in [` `, `\t`, `\r`, `\n`, `,`, `]`, `}`] {
+				p.pos++
+			}
+			s := p.src[start..p.pos]
+			match s {
+				'true' { return json2.Any(true) }
+				'false' { return json2.Any(false) }
+				'null' { return json2.Any(json2.Null{}) }
+				else {}
+			}
+			if !is_json_number(s) { return error('protojson: invalid number') }
+			if v := json_key_i64(s) { return json2.Any(v) }
+			if v := json_key_u64(s) { return json2.Any(v) }
+			return json2.Any(strconv.atof64(s)!)
 		}
 	}
+}
+
+fn (mut p JsonParser) hex4() !rune {
+	if p.pos + 4 > p.src.len { return error('protojson: truncated unicode escape') }
+	mut v := rune(0)
+	for c in p.src[p.pos..p.pos + 4] {
+		v <<= 4
+		match c {
+			`0`...`9` { v += c - `0` }
+			`a`...`f` { v += c - `a` + 10 }
+			`A`...`F` { v += c - `A` + 10 }
+			else { return error('protojson: invalid unicode escape') }
+		}
+	}
+	p.pos += 4
+	return v
+}
+
+fn (mut p JsonParser) string_token() !string {
+	if !p.take(`"`) { return error('protojson: expected string') }
+	mut out := []u8{}
+	for p.pos < p.src.len {
+		c := p.src[p.pos]
+		p.pos++
+		if c == `"` {
+			s := out.bytestr()
+			if !utf8.validate_str(s) { return error('protojson: invalid UTF-8') }
+			return s
+		}
+		if c < 0x20 { return error('protojson: control character in string') }
+		if c != `\\` {
+			out << c
+			continue
+		}
+		if p.pos >= p.src.len { return error('protojson: truncated escape') }
+		esc := p.src[p.pos]
+		p.pos++
+		match esc {
+			`"`, `\\`, `/` { out << esc }
+			`b` { out << u8(8) }
+			`f` { out << u8(12) }
+			`n` { out << `\n` }
+			`r` { out << `\r` }
+			`t` { out << `\t` }
+			`u` {
+				mut r := p.hex4()!
+				if r >= 0xd800 && r <= 0xdbff {
+					if p.pos + 2 > p.src.len || p.src[p.pos..p.pos + 2] != '\\u' {
+						return error('protojson: missing low surrogate')
+					}
+					p.pos += 2
+					lo := p.hex4()!
+					if lo < 0xdc00 || lo > 0xdfff {
+						return error('protojson: invalid low surrogate')
+					}
+					r = 0x10000 + ((r - 0xd800) << 10) + lo - 0xdc00
+				} else if r >= 0xdc00 && r <= 0xdfff {
+					return error('protojson: unpaired low surrogate')
+				}
+				out << r.str().bytes()
+			}
+			else { return error('protojson: invalid escape') }
+		}
+	}
+	return error('protojson: unterminated string')
 }
 
 // validates the JSON number grammar: -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?
@@ -187,7 +309,7 @@ pub fn json_intv(a json2.Any) !i64 {
 		f64 {
 			// casting non-finite or out-of-range floats to i64 is UB in C
 			if math.is_nan(a) || math.is_inf(a, 0) || a < -9.223372036854776e18
-				|| a > 9.223372036854776e18 {
+				|| a >= 9.223372036854776e18 {
 				return error('protojson: number out of integer range')
 			}
 			if a != f64(i64(a)) {
@@ -229,7 +351,7 @@ pub fn json_uintv(a json2.Any) !u64 {
 			return u64(v)
 		}
 		f64 {
-			if math.is_nan(a) || math.is_inf(a, 0) || a < 0 || a > 1.8446744073709552e19 {
+			if math.is_nan(a) || math.is_inf(a, 0) || a < 0 || a >= 1.8446744073709552e19 {
 				return error('protojson: number out of unsigned range')
 			}
 			if a != f64(u64(a)) {
@@ -444,49 +566,53 @@ pub fn json_snake_path(p string) string {
 }
 
 // map keys arrive as strings regardless of the proto key type
+// Normalize decimal/exponent spellings without rounding through a float.
+fn json_integer_text(k string) !string {
+	if !is_json_number(k) {
+		return error('protojson: invalid integer')
+	}
+	neg := k.starts_with('-')
+	body := if neg { k[1..] } else { k }
+	parts := body.to_lower().split('e')
+	mut exp := i64(0)
+	if parts.len == 2 {
+		// Saturation is enough: a nonzero integer cannot need this many digits.
+		for c in parts[1].trim_left('+-') {
+			exp = if exp < 1000000 { exp * 10 + i64(c - `0`) } else { exp }
+		}
+		if parts[1].starts_with('-') { exp = -exp }
+	}
+	mantissa := parts[0].split('.')
+	mut digits := mantissa.join('')
+	if mantissa.len == 2 { exp -= mantissa[1].len }
+	digits = digits.trim_left('0')
+	if digits == '' { return '0' }
+	if exp < 0 {
+		if -exp >= digits.len { return error('protojson: fractional integer') }
+		cut := digits.len + int(exp)
+		for c in digits[cut..] {
+			if c != `0` { return error('protojson: fractional integer') }
+		}
+		digits = digits[..cut]
+	} else {
+		if exp + digits.len > 20 { return error('protojson: integer out of range') }
+		digits += '0'.repeat(int(exp))
+	}
+	return if neg { '-' + digits } else { digits }
+}
+
 pub fn json_key_i64(k string) !i64 {
-	if k == '' {
-		return error('protojson: empty integer string')
-	}
-	// protojson accepts exponential/decimal spellings for integer fields when
-	// the value is integral and in range (e.g. "1E5", "100.0")
-	if k.contains('.') || k.contains('e') || k.contains('E') {
-		f := strconv.atof64(k) or { return error('protojson: bad integer `${k}`') }
-		if math.is_nan(f) || math.is_inf(f, 0) || f < -9.223372036854776e18
-			|| f > 9.223372036854776e18 {
-			return error('protojson: integer out of range `${k}`')
-		}
-		if f != f64(i64(f)) {
-			return error('protojson: not an integer `${k}`')
-		}
-		return i64(f)
-	}
-	v := strconv.parse_int(k, 10, 64) or { return error('protojson: bad integer `${k}`') }
-	// V's parse_int silently clamps on overflow; round-trip to catch it
-	if v.str() != k {
-		return error('protojson: integer out of range `${k}`')
-	}
+	s := json_integer_text(k)!
+	v := strconv.parse_int(s, 10, 64)!
+	if v.str() != s { return error('protojson: integer out of range') }
 	return v
 }
 
 pub fn json_key_u64(k string) !u64 {
-	if k == '' {
-		return error('protojson: empty integer string')
-	}
-	if k.contains('.') || k.contains('e') || k.contains('E') {
-		f := strconv.atof64(k) or { return error('protojson: bad integer `${k}`') }
-		if math.is_nan(f) || math.is_inf(f, 0) || f < 0 || f > 1.8446744073709552e19 {
-			return error('protojson: unsigned out of range `${k}`')
-		}
-		if f != f64(u64(f)) {
-			return error('protojson: not an integer `${k}`')
-		}
-		return u64(f)
-	}
-	v := strconv.parse_uint(k, 10, 64) or { return error('protojson: bad unsigned `${k}`') }
-	if v.str() != k {
-		return error('protojson: unsigned out of range `${k}`')
-	}
+	s := json_integer_text(k)!
+	if s.starts_with('-') { return error('protojson: negative unsigned integer') }
+	v := strconv.parse_uint(s, 10, 64)!
+	if v.str() != s { return error('protojson: unsigned integer out of range') }
 	return v
 }
 
