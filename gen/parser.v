@@ -706,7 +706,15 @@ fn (mut p Parser) parse_enum() !Enum {
 			is_opt := t.lit == 'option'
 			p.next()
 			if is_opt && p.peek().kind == .ident && p.peek().lit == 'allow_alias' {
+				p.next()
+				p.expect_punct('=')!
+				value := p.next()
+				if value.kind != .ident || value.lit != 'true' {
+					return error('line ${value.line}: allow_alias must be true or omitted')
+				}
 				e.allow_alias = true
+				p.expect_punct(';')!
+				continue
 			}
 			p.skip_to_semi()!
 			continue

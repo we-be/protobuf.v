@@ -281,3 +281,12 @@ fn test_invalid_enum_integer_literals() {
 		assert_schema_rejected('syntax = "proto3"; enum E { Z = 0; A = ${literal}; }')
 	}
 }
+
+fn test_enum_alias_option_value() ! {
+	for value in ['false', '1', '"true"'] {
+		assert_schema_rejected('syntax = "proto3"; enum E { option allow_alias = ${value}; A = 0; B = 0; }')
+	}
+	f := parse('syntax = "proto3"; enum E { option allow_alias = true; A = 0; B = 0; }')!
+	assert f.enums[0].allow_alias
+	generate(f, GenOpts{})!
+}
