@@ -173,6 +173,18 @@ fn (mut g Gen) emit_service(mut b strings.Builder, svc Service, prefix string) !
 	g.emit_grpc_call(mut b, svc, prefix, nonbidi)!
 }
 
+// Connect reports malformed request messages as invalid arguments (HTTP 400).
+fn emit_connect_decode(mut b strings.Builder, ind string, expr string) {
+	b.writeln('${ind}${expr} or {')
+	b.writeln('${ind}\treturn grpc.StatusError{')
+	b.writeln('${ind}\t\tstatus: grpc.Status{')
+	b.writeln('${ind}\t\t\tcode:    .invalid_argument')
+	b.writeln('${ind}\t\t\tmessage: err.msg()')
+	b.writeln('${ind}\t\t}')
+	b.writeln('${ind}\t}')
+	b.writeln('${ind}}')
+}
+
 // emit_unary_call writes call(): the Connect dispatch, one message in/out, over
 // the unary rpcs only (streaming paths fall through to found=false, i.e. an
 // unimplemented procedure on the HTTP/1.1 transport that can't stream).
@@ -190,9 +202,9 @@ fn (mut g Gen) emit_unary_call(mut b strings.Builder, svc Service, prefix string
 		b.writeln("\t\t'${prefix}${m.name}' {")
 		if g.json {
 			b.writeln('\t\t\treq := if codec == .json {')
-			b.writeln('\t\t\t\t${in_sym.vname}.from_json(body.bytestr())!')
+			emit_connect_decode(mut b, '\t\t\t\t', '${in_sym.vname}.from_json(body.bytestr())')
 			b.writeln('\t\t\t} else {')
-			b.writeln('\t\t\t\t${in_sym.vname}.decode(body)!')
+			emit_connect_decode(mut b, '\t\t\t\t', '${in_sym.vname}.decode(body)')
 			b.writeln('\t\t\t}')
 		} else {
 			b.writeln('\t\t\tif codec == .json {')
@@ -203,7 +215,7 @@ fn (mut g Gen) emit_unary_call(mut b strings.Builder, svc Service, prefix string
 			b.writeln('\t\t\t\t\t}')
 			b.writeln('\t\t\t\t}')
 			b.writeln('\t\t\t}')
-			b.writeln('\t\t\treq := ${in_sym.vname}.decode(body)!')
+			emit_connect_decode(mut b, '\t\t\t', 'req := ${in_sym.vname}.decode(body)')
 		}
 		b.writeln('\t\t\tresp := s.h.${sanitize(snake(m.name))}(mut ctx, req)!')
 		if g.json {
