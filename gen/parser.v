@@ -108,6 +108,41 @@ fn is_ident_char(c u8) bool {
 	return is_ident_start(c) || (c >= `0` && c <= `9`) || c == `.`
 }
 
+// Schema integers use octal/hex bases; never narrow before checking bounds.
+fn parse_proto_int(lit string) !i64 {
+	mut base := i64(10)
+	mut start := 0
+	if lit.starts_with('0x') || lit.starts_with('0X') {
+		base = 16
+		start = 2
+	} else if lit.starts_with('0') {
+		base = 8
+	}
+	if start == lit.len {
+		return error('invalid integer `${lit}`')
+	}
+	mut n := i64(0)
+	for c in lit[start..] {
+		digit := if c >= `0` && c <= `9` {
+			i64(c - `0`)
+		} else if c >= `a` && c <= `f` {
+			i64(c - `a` + 10)
+		} else if c >= `A` && c <= `F` {
+			i64(c - `A` + 10)
+		} else {
+			return error('invalid integer `${lit}`')
+		}
+		if digit >= base {
+			return error('invalid integer `${lit}`')
+		}
+		if n > (i64(9223372036854775807) - digit) / base {
+			return error('integer `${lit}` out of range')
+		}
+		n = n * base + digit
+	}
+	return n
+}
+
 fn tokenize(src string) ![]Token {
 	mut toks := []Token{}
 	mut i := 0
@@ -163,7 +198,7 @@ fn tokenize(src string) ![]Token {
 		if c >= `0` && c <= `9` {
 			start := i
 			for i < src.len && ((src[i] >= `0` && src[i] <= `9`) || src[i] == `.`
-				|| src[i] == `x` || (src[i] >= `a` && src[i] <= `f`)
+				|| src[i] == `x` || src[i] == `X` || (src[i] >= `a` && src[i] <= `f`)
 				|| (src[i] >= `A` && src[i] <= `F`)) {
 				i++
 			}
@@ -502,10 +537,11 @@ fn (mut p Parser) parse_field() !Field {
 	if num.kind != .num {
 		return error('line ${num.line}: expected field number, got `${num.lit}`')
 	}
-	fld.number = num.lit.int()
-	if fld.number < 1 || fld.number > 536870911 {
-		return error('line ${num.line}: field number ${fld.number} out of range')
+	number := parse_proto_int(num.lit)!
+	if number < 1 || number > 536870911 {
+		return error('line ${num.line}: field number ${number} out of range')
 	}
+	fld.number = int(number)
 	mut t2 := p.next()
 	if t2.kind == .punct && t2.lit == '[' {
 		for {
@@ -686,9 +722,13 @@ fn (mut p Parser) parse_enum() !Enum {
 		if numt.kind != .num {
 			return error('line ${numt.line}: expected number for enum value ${name}')
 		}
+		number := sign * parse_proto_int(numt.lit)!
+		if number < -2147483648 || number > 2147483647 {
+			return error('line ${numt.line}: enum value ${name} out of range')
+		}
 		e.values << EnumValue{
 			name:   name
-			number: sign * numt.lit.int()
+			number: int(number)
 		}
 		mut t2 := p.next()
 		if t2.kind == .punct && t2.lit == '[' {

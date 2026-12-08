@@ -246,3 +246,38 @@ fn test_enum_negative_and_options() ! {
 	assert f.enums[0].values[2].name == 'DEP'
 	assert f.enums[0].values[2].number == 3
 }
+
+fn assert_schema_rejected(src string) {
+	f := parse(src) or { return }
+	generate(f, GenOpts{}) or { return }
+	assert false, 'schema was accepted: ${src}'
+}
+
+fn test_integer_field_bases() ! {
+	for literal, expected in {
+		'010':  8
+		'0x10': 16
+		'0X10': 16
+		'10':   10
+	} {
+		f := parse('syntax = "proto3"; message M { int32 a = ${literal}; }')!
+		assert f.messages[0].fields[0].number == expected
+	}
+}
+
+fn test_invalid_field_integer_literals() {
+	for literal in ['1.5', '1e5', '08', '0x', '536870912', '18446744073709551616'] {
+		assert_schema_rejected('syntax = "proto3"; message M { int32 a = ${literal}; }')
+	}
+}
+
+fn test_enum_integer_literals() ! {
+	f := parse('syntax = "proto3"; enum E { Z = 0; OCT = 010; HEX = 0X10; LOW = -2147483648; HIGH = 2147483647; }')!
+	assert f.enums[0].values.map(it.number) == [0, 8, 16, -2147483648, 2147483647]
+}
+
+fn test_invalid_enum_integer_literals() {
+	for literal in ['3000000000', '-2147483649', '1.5', '1e5', '08'] {
+		assert_schema_rejected('syntax = "proto3"; enum E { Z = 0; A = ${literal}; }')
+	}
+}
