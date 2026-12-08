@@ -5,8 +5,8 @@ import math
 // Encoder builds a message via append-only writes. Field helpers write
 // tag + value unconditionally; proto3 zero-elision is the caller's policy.
 // No length backpatching: length prefixes are known up front — generated
-// code sizes sub-messages via encoded_size(), hand-written code passes
-// pre-encoded buffers to write_message_field / write_bytes_field.
+// code sizes every sub-message in one walk before writing, hand-written code
+// passes pre-encoded buffers to write_message_field / write_bytes_field.
 pub struct Encoder {
 pub mut:
 	buf []u8

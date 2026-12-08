@@ -53,7 +53,11 @@ pub fn (m &Nested) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &Nested) encode_to(mut e protobuf.Encoder) {
+fn (m &Nested) pb_sizes(mut _ []int) int {
+	return m.encoded_size()
+}
+
+fn (m &Nested) pb_write(mut e protobuf.Encoder, _ []int, pb_from int) int {
 	if m.name != '' {
 		e.write_string_field(1, m.name)
 	}
@@ -61,13 +65,19 @@ pub fn (m &Nested) encode_to(mut e protobuf.Encoder) {
 		e.write_int32_field(2, m.num)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_from
+}
+
+pub fn (m &Nested) encode_to(mut e protobuf.Encoder) {
+	m.pb_write(mut e, []int{}, 0)
 }
 
 pub fn (m &Nested) encode() []u8 {
+	mut pb_sz := []int{}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -323,7 +333,145 @@ pub fn (m &Scalars) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &Scalars) encode_to(mut e protobuf.Encoder) {
+fn (m &Scalars) pb_sizes(mut pb_sz []int) int {
+	mut n := 0
+	if m.a != 0 {
+		n += protobuf.tag_len(1) + protobuf.varint_len(protobuf.int32_wire(m.a))
+	}
+	if m.b != 0 {
+		n += protobuf.tag_len(2) + protobuf.varint_len(u64(m.b))
+	}
+	if m.c != 0 {
+		n += protobuf.tag_len(3) + protobuf.varint_len(u64(m.c))
+	}
+	if m.d != 0 {
+		n += protobuf.tag_len(4) + protobuf.varint_len(m.d)
+	}
+	if m.e != 0 {
+		n += protobuf.tag_len(5) + protobuf.varint_len(protobuf.sint32_wire(m.e))
+	}
+	if m.f != 0 {
+		n += protobuf.tag_len(6) + protobuf.varint_len(protobuf.zigzag_encode(m.f))
+	}
+	if m.g {
+		n += protobuf.tag_len(7) + 1
+	}
+	if m.h != '' {
+		n += protobuf.len_field_len(8, m.h.len)
+	}
+	if m.i.len > 0 {
+		n += protobuf.len_field_len(9, m.i.len)
+	}
+	if m.j != 0 {
+		n += protobuf.tag_len(10) + 4
+	}
+	if m.k != 0 {
+		n += protobuf.tag_len(11) + 8
+	}
+	if m.l != 0 {
+		n += protobuf.tag_len(12) + 4
+	}
+	if m.m != 0 {
+		n += protobuf.tag_len(13) + 8
+	}
+	if m.n != 0 {
+		n += protobuf.tag_len(14) + 4
+	}
+	if m.o != 0 {
+		n += protobuf.tag_len(15) + 8
+	}
+	if int(m.p) != 0 {
+		n += protobuf.tag_len(16) + protobuf.varint_len(protobuf.int32_wire(int(m.p)))
+	}
+	if m.rp.len > 0 {
+		mut p := 0
+		for v in m.rp {
+			p += protobuf.varint_len(protobuf.int32_wire(v))
+		}
+		n += protobuf.len_field_len(17, p)
+	}
+	for v in m.rs {
+		n += protobuf.len_field_len(18, v.len)
+	}
+	if nested := m.nested {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := nested.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(19, pb_n)
+	}
+	for v in m.rn {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := v.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(20, pb_n)
+	}
+	for k, v in m.mi {
+		n += protobuf.len_field_len(21, protobuf.tag_len(1) + protobuf.varint_len(protobuf.int32_wire(k)) + protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(v)))
+	}
+	for k, v in m.ms {
+		n += protobuf.len_field_len(22, protobuf.len_field_len(1, k.len) + protobuf.len_field_len(2, v.len))
+	}
+	if m.mn.len > 0 {
+		mut mn_keys := m.mn.keys()
+		mn_keys.sort()
+		for k in mn_keys {
+			v := m.mn[k]
+			pb_slot := pb_sz.len
+			pb_sz << 0
+			pb_n := v.pb_sizes(mut pb_sz)
+			pb_sz[pb_slot] = pb_n
+			n += protobuf.len_field_len(23, protobuf.len_field_len(1, k.len) + protobuf.len_field_len(2, pb_n))
+		}
+	}
+	for k, v in m.mc {
+		n += protobuf.len_field_len(24, protobuf.tag_len(1) + protobuf.varint_len(u64(k)) + protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(int(v))))
+	}
+	for k, _ in m.mb {
+		n += protobuf.len_field_len(25, protobuf.tag_len(1) + protobuf.varint_len(protobuf.zigzag_encode(k)) + protobuf.tag_len(2) + 1)
+	}
+	if ov := m.choice {
+		if ov is Scalars_Ci {
+			n += protobuf.tag_len(26) + protobuf.varint_len(protobuf.int32_wire(ov.value))
+		}
+	}
+	if ov := m.choice {
+		if ov is Scalars_Cs {
+			n += protobuf.len_field_len(27, ov.value.len)
+		}
+	}
+	if ov := m.choice {
+		if ov is Scalars_Cn {
+			pb_slot := pb_sz.len
+			pb_sz << 0
+			pb_n := ov.value.pb_sizes(mut pb_sz)
+			pb_sz[pb_slot] = pb_n
+			n += protobuf.len_field_len(28, pb_n)
+		}
+	}
+	if ts := m.ts {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := ts.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(29, pb_n)
+	}
+	if m.renamed_field != '' {
+		n += protobuf.len_field_len(30, m.renamed_field.len)
+	}
+	if packed := m.packed {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := packed.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(31, pb_n)
+	}
+	return n + m.pb_unknown.len
+}
+
+fn (m &Scalars) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
+	mut pb_at := pb_from
 	if m.a != 0 {
 		e.write_int32_field(1, m.a)
 	}
@@ -388,13 +536,13 @@ pub fn (m &Scalars) encode_to(mut e protobuf.Encoder) {
 	}
 	if nested := m.nested {
 		e.write_tag(19, .len_delim)
-		e.write_varint(u64(nested.encoded_size()))
-		nested.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = nested.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	for v in m.rn {
 		e.write_tag(20, .len_delim)
-		e.write_varint(u64(v.encoded_size()))
-		v.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = v.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	if m.mi.len > 0 {
 		mut mi_keys := m.mi.keys()
@@ -423,12 +571,13 @@ pub fn (m &Scalars) encode_to(mut e protobuf.Encoder) {
 		mn_keys.sort()
 		for k in mn_keys {
 			v := m.mn[k]
+			pb_vn := pb_sz[pb_at]
 			e.write_tag(23, .len_delim)
-			e.write_varint(u64(protobuf.len_field_len(1, k.len) + protobuf.len_field_len(2, v.encoded_size())))
+			e.write_varint(u64(protobuf.len_field_len(1, k.len) + protobuf.len_field_len(2, pb_vn)))
 			e.write_string_field(1, k)
 			e.write_tag(2, .len_delim)
-			e.write_varint(u64(v.encoded_size()))
-			v.encode_to(mut e)
+			e.write_varint(u64(pb_vn))
+			pb_at = v.pb_write(mut e, pb_sz, pb_at + 1)
 		}
 	}
 	if m.mc.len > 0 {
@@ -466,31 +615,39 @@ pub fn (m &Scalars) encode_to(mut e protobuf.Encoder) {
 	if ov := m.choice {
 		if ov is Scalars_Cn {
 			e.write_tag(28, .len_delim)
-			e.write_varint(u64(ov.value.encoded_size()))
-			ov.value.encode_to(mut e)
+			e.write_varint(u64(pb_sz[pb_at]))
+			pb_at = ov.value.pb_write(mut e, pb_sz, pb_at + 1)
 		}
 	}
 	if ts := m.ts {
 		e.write_tag(29, .len_delim)
-		e.write_varint(u64(ts.encoded_size()))
-		ts.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = ts.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	if m.renamed_field != '' {
 		e.write_string_field(30, m.renamed_field)
 	}
 	if packed := m.packed {
 		e.write_tag(31, .len_delim)
-		e.write_varint(u64(packed.encoded_size()))
-		packed.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = packed.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_at
+}
+
+pub fn (m &Scalars) encode_to(mut e protobuf.Encoder) {
+	mut pb_sz := []int{cap: 16}
+	m.pb_sizes(mut pb_sz)
+	m.pb_write(mut e, pb_sz, 0)
 }
 
 pub fn (m &Scalars) encode() []u8 {
+	mut pb_sz := []int{cap: 16}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -1245,7 +1402,11 @@ pub fn (m &GoogleProtobuf_Timestamp) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &GoogleProtobuf_Timestamp) encode_to(mut e protobuf.Encoder) {
+fn (m &GoogleProtobuf_Timestamp) pb_sizes(mut _ []int) int {
+	return m.encoded_size()
+}
+
+fn (m &GoogleProtobuf_Timestamp) pb_write(mut e protobuf.Encoder, _ []int, pb_from int) int {
 	if m.seconds != 0 {
 		e.write_int64_field(1, m.seconds)
 	}
@@ -1253,13 +1414,19 @@ pub fn (m &GoogleProtobuf_Timestamp) encode_to(mut e protobuf.Encoder) {
 		e.write_int32_field(2, m.nanos)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_from
+}
+
+pub fn (m &GoogleProtobuf_Timestamp) encode_to(mut e protobuf.Encoder) {
+	m.pb_write(mut e, []int{}, 0)
 }
 
 pub fn (m &GoogleProtobuf_Timestamp) encode() []u8 {
+	mut pb_sz := []int{}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -1389,7 +1556,11 @@ pub fn (m &GoogleProtobuf_Any) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &GoogleProtobuf_Any) encode_to(mut e protobuf.Encoder) {
+fn (m &GoogleProtobuf_Any) pb_sizes(mut _ []int) int {
+	return m.encoded_size()
+}
+
+fn (m &GoogleProtobuf_Any) pb_write(mut e protobuf.Encoder, _ []int, pb_from int) int {
 	if m.type_url != '' {
 		e.write_string_field(1, m.type_url)
 	}
@@ -1397,13 +1568,19 @@ pub fn (m &GoogleProtobuf_Any) encode_to(mut e protobuf.Encoder) {
 		e.write_bytes_field(2, m.value)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_from
+}
+
+pub fn (m &GoogleProtobuf_Any) encode_to(mut e protobuf.Encoder) {
+	m.pb_write(mut e, []int{}, 0)
 }
 
 pub fn (m &GoogleProtobuf_Any) encode() []u8 {
+	mut pb_sz := []int{}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 

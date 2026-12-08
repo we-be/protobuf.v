@@ -36,7 +36,29 @@ pub fn (m &Person) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
+fn (m &Person) pb_sizes(mut pb_sz []int) int {
+	mut n := 0
+	if m.name != '' {
+		n += protobuf.len_field_len(1, m.name.len)
+	}
+	if m.id != 0 {
+		n += protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(m.id))
+	}
+	if m.email != '' {
+		n += protobuf.len_field_len(3, m.email.len)
+	}
+	for v in m.phones {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := v.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(4, pb_n)
+	}
+	return n + m.pb_unknown.len
+}
+
+fn (m &Person) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
+	mut pb_at := pb_from
 	if m.name != '' {
 		e.write_string_field(1, m.name)
 	}
@@ -48,17 +70,25 @@ pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
 	}
 	for v in m.phones {
 		e.write_tag(4, .len_delim)
-		e.write_varint(u64(v.encoded_size()))
-		v.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = v.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_at
+}
+
+pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
+	mut pb_sz := []int{cap: 16}
+	m.pb_sizes(mut pb_sz)
+	m.pb_write(mut e, pb_sz, 0)
 }
 
 pub fn (m &Person) encode() []u8 {
+	mut pb_sz := []int{cap: 16}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -132,7 +162,11 @@ pub fn (m &Person_PhoneNumber) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &Person_PhoneNumber) encode_to(mut e protobuf.Encoder) {
+fn (m &Person_PhoneNumber) pb_sizes(mut _ []int) int {
+	return m.encoded_size()
+}
+
+fn (m &Person_PhoneNumber) pb_write(mut e protobuf.Encoder, _ []int, pb_from int) int {
 	if m.number != '' {
 		e.write_string_field(1, m.number)
 	}
@@ -140,13 +174,19 @@ pub fn (m &Person_PhoneNumber) encode_to(mut e protobuf.Encoder) {
 		e.write_int32_field(2, int(m.type_))
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_from
+}
+
+pub fn (m &Person_PhoneNumber) encode_to(mut e protobuf.Encoder) {
+	m.pb_write(mut e, []int{}, 0)
 }
 
 pub fn (m &Person_PhoneNumber) encode() []u8 {
+	mut pb_sz := []int{}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -202,20 +242,41 @@ pub fn (m &AddressBook) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &AddressBook) encode_to(mut e protobuf.Encoder) {
+fn (m &AddressBook) pb_sizes(mut pb_sz []int) int {
+	mut n := 0
+	for v in m.people {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := v.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(1, pb_n)
+	}
+	return n + m.pb_unknown.len
+}
+
+fn (m &AddressBook) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
+	mut pb_at := pb_from
 	for v in m.people {
 		e.write_tag(1, .len_delim)
-		e.write_varint(u64(v.encoded_size()))
-		v.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = v.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_at
+}
+
+pub fn (m &AddressBook) encode_to(mut e protobuf.Encoder) {
+	mut pb_sz := []int{cap: 16}
+	m.pb_sizes(mut pb_sz)
+	m.pb_write(mut e, pb_sz, 0)
 }
 
 pub fn (m &AddressBook) encode() []u8 {
+	mut pb_sz := []int{cap: 16}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 

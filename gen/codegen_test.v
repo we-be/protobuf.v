@@ -686,6 +686,18 @@ fn main() {
 				num:  5
 			}
 		}
+		'encode' {
+			mut n := &Node{}
+			for _ in 0 .. 16000 {
+				n = &Node{
+					next: n
+				}
+			}
+			sw := time.new_stopwatch()
+			out := n.encode()
+			assert sw.elapsed().milliseconds() < 500
+			assert out == chain(16000, []u8{})
+		}
 		else {
 			panic('unknown check')
 		}
@@ -733,4 +745,8 @@ fn test_mistyped_known_field_is_kept_unknown() {
 
 fn test_map_entry_message_value_merges() {
 	wire_check('mapmerge')
+}
+
+fn test_deep_chain_encodes_in_linear_time() {
+	wire_check('encode')
 }

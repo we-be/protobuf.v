@@ -29,7 +29,11 @@ pub fn (m &PhoneNumber) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &PhoneNumber) encode_to(mut e protobuf.Encoder) {
+fn (m &PhoneNumber) pb_sizes(mut _ []int) int {
+	return m.encoded_size()
+}
+
+fn (m &PhoneNumber) pb_write(mut e protobuf.Encoder, _ []int, pb_from int) int {
 	if m.number != '' {
 		e.write_string_field(1, m.number)
 	}
@@ -37,13 +41,19 @@ pub fn (m &PhoneNumber) encode_to(mut e protobuf.Encoder) {
 		e.write_int32_field(2, int(m.type_))
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_from
+}
+
+pub fn (m &PhoneNumber) encode_to(mut e protobuf.Encoder) {
+	m.pb_write(mut e, []int{}, 0)
 }
 
 pub fn (m &PhoneNumber) encode() []u8 {
+	mut pb_sz := []int{}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -166,7 +176,68 @@ pub fn (m &Person) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
+fn (m &Person) pb_sizes(mut pb_sz []int) int {
+	mut n := 0
+	if m.name != '' {
+		n += protobuf.len_field_len(1, m.name.len)
+	}
+	if m.id != 0 {
+		n += protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(m.id))
+	}
+	if m.email != '' {
+		n += protobuf.len_field_len(3, m.email.len)
+	}
+	for v in m.phones {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := v.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(4, pb_n)
+	}
+	if m.active {
+		n += protobuf.tag_len(5) + 1
+	}
+	if m.score != 0 {
+		n += protobuf.tag_len(6) + 8
+	}
+	if m.last_seen != 0 {
+		n += protobuf.tag_len(7) + protobuf.varint_len(m.last_seen)
+	}
+	if m.tags.len > 0 {
+		mut p := 0
+		for v in m.tags {
+			p += protobuf.varint_len(u64(v))
+		}
+		n += protobuf.len_field_len(8, p)
+	}
+	for k, v in m.metadata {
+		n += protobuf.len_field_len(9, protobuf.len_field_len(1, k.len) + protobuf.len_field_len(2, v.len))
+	}
+	for k, v in m.counters {
+		n += protobuf.len_field_len(10, protobuf.tag_len(1) + protobuf.varint_len(protobuf.int32_wire(k)) + protobuf.tag_len(2) + protobuf.varint_len(u64(v)))
+	}
+	if seen_at := m.seen_at {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := seen_at.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(11, pb_n)
+	}
+	if ov := m.contact {
+		if ov is Person_Handle {
+			n += protobuf.len_field_len(12, ov.value.len)
+		}
+	}
+	if ov := m.contact {
+		if ov is Person_Ext {
+			n += protobuf.tag_len(13) + protobuf.varint_len(u64(ov.value))
+		}
+	}
+	return n + m.pb_unknown.len
+}
+
+fn (m &Person) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
+	mut pb_at := pb_from
 	if m.name != '' {
 		e.write_string_field(1, m.name)
 	}
@@ -178,8 +249,8 @@ pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
 	}
 	for v in m.phones {
 		e.write_tag(4, .len_delim)
-		e.write_varint(u64(v.encoded_size()))
-		v.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = v.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	if m.active {
 		e.write_bool_field(5, m.active)
@@ -225,8 +296,8 @@ pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
 	}
 	if seen_at := m.seen_at {
 		e.write_tag(11, .len_delim)
-		e.write_varint(u64(seen_at.encoded_size()))
-		seen_at.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = seen_at.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	if ov := m.contact {
 		if ov is Person_Handle {
@@ -239,13 +310,21 @@ pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
 		}
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_at
+}
+
+pub fn (m &Person) encode_to(mut e protobuf.Encoder) {
+	mut pb_sz := []int{cap: 16}
+	m.pb_sizes(mut pb_sz)
+	m.pb_write(mut e, pb_sz, 0)
 }
 
 pub fn (m &Person) encode() []u8 {
+	mut pb_sz := []int{cap: 16}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -432,20 +511,41 @@ pub fn (m &AddressBook) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &AddressBook) encode_to(mut e protobuf.Encoder) {
+fn (m &AddressBook) pb_sizes(mut pb_sz []int) int {
+	mut n := 0
+	for v in m.people {
+		pb_slot := pb_sz.len
+		pb_sz << 0
+		pb_n := v.pb_sizes(mut pb_sz)
+		pb_sz[pb_slot] = pb_n
+		n += protobuf.len_field_len(1, pb_n)
+	}
+	return n + m.pb_unknown.len
+}
+
+fn (m &AddressBook) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
+	mut pb_at := pb_from
 	for v in m.people {
 		e.write_tag(1, .len_delim)
-		e.write_varint(u64(v.encoded_size()))
-		v.encode_to(mut e)
+		e.write_varint(u64(pb_sz[pb_at]))
+		pb_at = v.pb_write(mut e, pb_sz, pb_at + 1)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_at
+}
+
+pub fn (m &AddressBook) encode_to(mut e protobuf.Encoder) {
+	mut pb_sz := []int{cap: 16}
+	m.pb_sizes(mut pb_sz)
+	m.pb_write(mut e, pb_sz, 0)
 }
 
 pub fn (m &AddressBook) encode() []u8 {
+	mut pb_sz := []int{cap: 16}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 
@@ -501,7 +601,11 @@ pub fn (m &GoogleProtobuf_Timestamp) encoded_size() int {
 	return n + m.pb_unknown.len
 }
 
-pub fn (m &GoogleProtobuf_Timestamp) encode_to(mut e protobuf.Encoder) {
+fn (m &GoogleProtobuf_Timestamp) pb_sizes(mut _ []int) int {
+	return m.encoded_size()
+}
+
+fn (m &GoogleProtobuf_Timestamp) pb_write(mut e protobuf.Encoder, _ []int, pb_from int) int {
 	if m.seconds != 0 {
 		e.write_int64_field(1, m.seconds)
 	}
@@ -509,13 +613,19 @@ pub fn (m &GoogleProtobuf_Timestamp) encode_to(mut e protobuf.Encoder) {
 		e.write_int32_field(2, m.nanos)
 	}
 	e.write_raw(m.pb_unknown)
+	return pb_from
+}
+
+pub fn (m &GoogleProtobuf_Timestamp) encode_to(mut e protobuf.Encoder) {
+	m.pb_write(mut e, []int{}, 0)
 }
 
 pub fn (m &GoogleProtobuf_Timestamp) encode() []u8 {
+	mut pb_sz := []int{}
 	mut e := protobuf.Encoder{
-		buf: []u8{cap: m.encoded_size()}
+		buf: []u8{cap: m.pb_sizes(mut pb_sz)}
 	}
-	m.encode_to(mut e)
+	m.pb_write(mut e, pb_sz, 0)
 	return e.buf
 }
 

@@ -3,10 +3,10 @@ module gen
 import strings
 
 // V code generator for parsed proto3 files. Emits one V source file with
-// structs, enums, encoded_size()/encode_to()/encode() methods and static
-// decode() functions. Encoding is single-pass: encoded_size() computes the
-// exact wire size, encode() allocates once, and encode_to() writes into
-// the shared buffer — no per-submessage temporaries (GC-friendly).
+// structs, enums, encoded_size()/encode_to()/encode() methods, static
+// decode() functions and merge_from(). Encoding is one sizing walk that
+// records every nested message's size, one allocation, and one write pass
+// into the shared buffer — no per-submessage temporaries (GC-friendly).
 //
 // Mapping decisions:
 // - nested types are flattened: Person.PhoneNumber -> Person_PhoneNumber
@@ -259,13 +259,14 @@ fn map_key_zero(key_typ string) string {
 }
 
 // one serialized map entry: key field 1 + value field 2, both always
-// written (protoc does the same, even for defaults)
-fn map_entry_size_expr(fld Field, info FieldInfo) string {
+// written (protoc does the same, even for defaults); msg_size is the value's
+// size when it is a message
+fn map_entry_size_expr(fld Field, info FieldInfo, msg_size string) string {
 	key := scalar_size_expr(fld.key_typ, 1, 'k')
 	val := match info.kind {
 		.scalar { scalar_size_expr(fld.typ, 2, 'v') }
 		.enum_ { 'protobuf.tag_len(2) + protobuf.varint_len(protobuf.int32_wire(int(v)))' }
-		.message { 'protobuf.len_field_len(2, v.encoded_size())' }
+		.message { 'protobuf.len_field_len(2, ${msg_size})' }
 	}
 	return '${key} + ${val}'
 }
@@ -758,26 +759,69 @@ fn (mut g Gen) emit_message(mut b strings.Builder, path []string, m Message) ! {
 	} else {
 		b.writeln('\tmut n := 0')
 		for fld in fields {
-			g.emit_size_field(mut b, scope, vname, fld)!
+			g.emit_size_field(mut b, scope, vname, fld, false)!
 		}
 		b.writeln('\treturn n + m.pb_unknown.len')
 	}
 	b.writeln('}')
 
+	// A length prefix needs the nested message's size, and asking the child
+	// at every level re-walks its subtree: quadratic in depth. pb_sizes walks
+	// the tree once, recording every nested size in write order (pre-order);
+	// pb_write consumes them from pb_from on and returns where it stopped.
+	mut nests := false
+	for fld in fields {
+		if g.field_info(scope, vname, fld)!.kind == .message {
+			nests = true
+			break
+		}
+	}
+	// a leaf has no nested sizes: `_` keeps -prod's unused-parameter notice quiet
+	sz_param := if nests { 'pb_sz' } else { '_' }
 	b.writeln('')
-	b.writeln('pub fn (m &${vname}) encode_to(mut e protobuf.Encoder) {')
+	b.writeln('fn (m &${vname}) pb_sizes(mut ${sz_param} []int) int {')
+	if nests {
+		b.writeln('\tmut n := 0')
+		for fld in fields {
+			g.emit_size_field(mut b, scope, vname, fld, true)!
+		}
+		b.writeln('\treturn n + m.pb_unknown.len')
+	} else {
+		b.writeln('\treturn m.encoded_size()')
+	}
+	b.writeln('}')
+
+	b.writeln('')
+	b.writeln('fn (m &${vname}) pb_write(mut e protobuf.Encoder, ${sz_param} []int, pb_from int) int {')
+	if nests {
+		b.writeln('\tmut pb_at := pb_from')
+	}
 	for fld in fields {
 		g.emit_encode_field(mut b, scope, vname, fld)!
 	}
 	b.writeln('\te.write_raw(m.pb_unknown)')
+	b.writeln('\treturn ' + if nests { 'pb_at' } else { 'pb_from' })
 	b.writeln('}')
 
 	b.writeln('')
+	b.writeln('pub fn (m &${vname}) encode_to(mut e protobuf.Encoder) {')
+	if nests {
+		b.writeln('\tmut pb_sz := []int{cap: 16}')
+		b.writeln('\tm.pb_sizes(mut pb_sz)')
+		b.writeln('\tm.pb_write(mut e, pb_sz, 0)')
+	} else {
+		b.writeln('\tm.pb_write(mut e, []int{}, 0)')
+	}
+	b.writeln('}')
+
+	sz_init := if nests { '[]int{cap: 16}' } else { '[]int{}' }
+	b.writeln('')
 	b.writeln('pub fn (m &${vname}) encode() []u8 {')
+	b.writeln('\tmut pb_sz := ${sz_init}')
 	b.writeln('\tmut e := protobuf.Encoder{')
-	b.writeln('\t\tbuf: []u8{cap: m.encoded_size()}')
+	b.writeln('\t\tbuf: []u8{cap: m.pb_sizes(mut pb_sz)}')
 	b.writeln('\t}')
-	b.writeln('\tm.encode_to(mut e)')
+	b.writeln('\tm.pb_write(mut e, pb_sz, 0)')
 	b.writeln('\treturn e.buf')
 	b.writeln('}')
 
@@ -948,7 +992,9 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 		arm_write := match info.kind {
 			.scalar { 'e.${tagged_writer(fld.typ)}(${n}, ov.value)' }
 			.enum_ { 'e.write_int32_field(${n}, int(ov.value))' }
-			.message { 'e.write_tag(${n}, .len_delim)\n\t\t\te.write_varint(u64(ov.value.encoded_size()))\n\t\t\tov.value.encode_to(mut e)' }
+			.message {
+				'e.write_tag(${n}, .len_delim)\n\t\t\te.write_varint(u64(pb_sz[pb_at]))\n\t\t\tpb_at = ov.value.pb_write(mut e, pb_sz, pb_at + 1)'
+			}
 		}
 		b.writeln('\tif ov := m.${sanitize(fld.oneof)} {')
 		b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
@@ -961,15 +1007,20 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 		val_write := match info.kind {
 			.scalar { 'e.${tagged_writer(fld.typ)}(2, v)' }
 			.enum_ { 'e.write_int32_field(2, int(v))' }
-			.message { 'e.write_tag(2, .len_delim)\n\t\t\te.write_varint(u64(v.encoded_size()))\n\t\t\tv.encode_to(mut e)' }
+			.message {
+				'e.write_tag(2, .len_delim)\n\t\t\te.write_varint(u64(pb_vn))\n\t\t\tpb_at = v.pb_write(mut e, pb_sz, pb_at + 1)'
+			}
 		}
 		b.writeln('\tif m.${name}.len > 0 {')
 		b.writeln('\t\tmut ${name}_keys := m.${name}.keys()')
 		b.writeln('\t\t${name}_keys.sort()')
 		b.writeln('\t\tfor k in ${name}_keys {')
 		b.writeln('\t\t\tv := m.${name}[k]')
+		if info.kind == .message {
+			b.writeln('\t\t\tpb_vn := pb_sz[pb_at]')
+		}
 		b.writeln('\t\t\te.write_tag(${n}, .len_delim)')
-		b.writeln('\t\t\te.write_varint(u64(${map_entry_size_expr(fld, info)}))')
+		b.writeln('\t\t\te.write_varint(u64(${map_entry_size_expr(fld, info, 'pb_vn')}))')
 		b.writeln('\t\t\t${map_key_write(fld.key_typ)}')
 		b.writeln('\t\t\t${val_write}')
 		b.writeln('\t\t}')
@@ -980,8 +1031,8 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 		if info.kind == .message {
 			b.writeln('\tfor v in m.${name} {')
 			b.writeln('\t\te.write_tag(${n}, .len_delim)')
-			b.writeln('\t\te.write_varint(u64(v.encoded_size()))')
-			b.writeln('\t\tv.encode_to(mut e)')
+			b.writeln('\t\te.write_varint(u64(pb_sz[pb_at]))')
+			b.writeln('\t\tpb_at = v.pb_write(mut e, pb_sz, pb_at + 1)')
 			b.writeln('\t}')
 			return
 		}
@@ -1037,8 +1088,8 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 		.message {
 			b.writeln('\tif ${name} := m.${name} {')
 			b.writeln('\t\te.write_tag(${n}, .len_delim)')
-			b.writeln('\t\te.write_varint(u64(${name}.encoded_size()))')
-			b.writeln('\t\t${name}.encode_to(mut e)')
+			b.writeln('\t\te.write_varint(u64(pb_sz[pb_at]))')
+			b.writeln('\t\tpb_at = ${name}.pb_write(mut e, pb_sz, pb_at + 1)')
 			b.writeln('\t}')
 		}
 		.enum_ {
@@ -1066,9 +1117,20 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 	}
 }
 
+// pb_n := the nested message's size, with its pb_sz slot reserved before
+// the recursion so the slots land in write order
+fn write_rec_size(mut b strings.Builder, ind string, x string) {
+	b.writeln('${ind}pb_slot := pb_sz.len')
+	b.writeln('${ind}pb_sz << 0')
+	b.writeln('${ind}pb_n := ${x}.pb_sizes(mut pb_sz)')
+	b.writeln('${ind}pb_sz[pb_slot] = pb_n')
+}
+
 // mirrors emit_encode_field exactly — every condition here must match the
-// write path or the presized buffer will be wrong
-fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname string, fld Field) ! {
+// write path or the presized buffer will be wrong. rec emits the pb_sizes
+// form: each nested message's size is recorded in pb_sz, in the order
+// pb_write consumes it
+fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname string, fld Field, rec bool) ! {
 	info := g.field_info(scope, vname, fld)!
 	name := sanitize(fld.name)
 	n := fld.number
@@ -1080,23 +1142,46 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 		}
 		b.writeln('\tif ov := m.${sanitize(fld.oneof)} {')
 		b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
-		b.writeln('\t\t\tn += ${arm_size}')
+		if rec && info.kind == .message {
+			write_rec_size(mut b, '\t\t\t', 'ov.value')
+			b.writeln('\t\t\tn += protobuf.len_field_len(${n}, pb_n)')
+		} else {
+			b.writeln('\t\t\tn += ${arm_size}')
+		}
 		b.writeln('\t\t}')
 		b.writeln('\t}')
 		return
 	}
 	if fld.is_map {
+		if rec && info.kind == .message {
+			// recorded in the sorted-key order pb_write writes entries in
+			b.writeln('\tif m.${name}.len > 0 {')
+			b.writeln('\t\tmut ${name}_keys := m.${name}.keys()')
+			b.writeln('\t\t${name}_keys.sort()')
+			b.writeln('\t\tfor k in ${name}_keys {')
+			b.writeln('\t\t\tv := m.${name}[k]')
+			write_rec_size(mut b, '\t\t\t', 'v')
+			b.writeln('\t\t\tn += protobuf.len_field_len(${n}, ${map_entry_size_expr(fld, info, 'pb_n')})')
+			b.writeln('\t\t}')
+			b.writeln('\t}')
+			return
+		}
 		// fixed-width scalar values never reference v in the size expr
 		vvar := if info.kind == .scalar && packed_elem_width(fld.typ) > 0 { '_' } else { 'v' }
 		b.writeln('\tfor k, ${vvar} in m.${name} {')
-		b.writeln('\t\tn += protobuf.len_field_len(${n}, ${map_entry_size_expr(fld, info)})')
+		b.writeln('\t\tn += protobuf.len_field_len(${n}, ${map_entry_size_expr(fld, info, 'v.encoded_size()')})')
 		b.writeln('\t}')
 		return
 	}
 	if fld.label == .repeated {
 		if info.kind == .message {
 			b.writeln('\tfor v in m.${name} {')
-			b.writeln('\t\tn += protobuf.len_field_len(${n}, v.encoded_size())')
+			if rec {
+				write_rec_size(mut b, '\t\t', 'v')
+				b.writeln('\t\tn += protobuf.len_field_len(${n}, pb_n)')
+			} else {
+				b.writeln('\t\tn += protobuf.len_field_len(${n}, v.encoded_size())')
+			}
 			b.writeln('\t}')
 			return
 		}
@@ -1145,7 +1230,12 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 	match info.kind {
 		.message {
 			b.writeln('\tif ${name} := m.${name} {')
-			b.writeln('\t\tn += protobuf.len_field_len(${n}, ${name}.encoded_size())')
+			if rec {
+				write_rec_size(mut b, '\t\t', name)
+				b.writeln('\t\tn += protobuf.len_field_len(${n}, pb_n)')
+			} else {
+				b.writeln('\t\tn += protobuf.len_field_len(${n}, ${name}.encoded_size())')
+			}
 			b.writeln('\t}')
 		}
 		.enum_ {
