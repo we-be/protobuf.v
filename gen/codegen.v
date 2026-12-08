@@ -83,10 +83,10 @@ fn pkg_segments(pkg string) []string {
 }
 
 const v_keywords = ['as', 'asm', 'assert', 'atomic', 'break', 'const', 'continue', 'defer', 'dump',
-	'else', 'enum', 'false', 'fn', 'for', 'go', 'goto', 'if', 'implements', 'import', 'in',
-	'interface', 'is', 'isreftype', 'lock', 'match', 'module', 'mut', 'none', 'or', 'pub', 'return',
-	'rlock', 'select', 'shared', 'sizeof', 'spawn', 'static', 'struct', 'true', 'type', 'typeof',
-	'union', 'unsafe', 'volatile']
+	'else', 'enum', 'false', 'fn', 'for', 'go', 'goto', 'if', 'implements', 'import', 'in', 'interface',
+	'is', 'isreftype', 'lock', 'match', 'module', 'mut', 'none', 'or', 'pub', 'return', 'rlock',
+	'select', 'shared', 'sizeof', 'spawn', 'static', 'struct', 'true', 'type', 'typeof', 'union',
+	'unsafe', 'volatile']
 
 // V struct field names must be lowercase (V rejects uppercase in field names),
 // so identifiers are lowercased. JSON names derive from the original proto name
@@ -362,13 +362,13 @@ pub fn generate_set(fs FileSet, opts GenOpts) !string {
 // arm per message in the fileset. `wrapped` = value-wrapped WKT form.
 fn (mut g Gen) emit_any_json_resolver(mut b strings.Builder) {
 	b.writeln('')
-	b.writeln('fn pb_any_to_json(pb_name string, pb_value []u8) !(json2.Any, bool) {')
+	b.writeln('fn pb_any_to_json(pb_name string, pb_value []u8, depth int) !(json2.Any, bool) {')
 	b.writeln('\tmatch pb_name {')
 	for vname, loc in g.locs {
 		full := g.loc_full_name(loc)
 		wrapped := loc.pkg_str == 'google.protobuf' && wkt_value_wrapped(loc.msg.name)
 		b.writeln("\t\t'${full}' {")
-		b.writeln('\t\t\treturn ${vname}.decode(pb_value)!.json_value()!, ${wrapped}')
+		b.writeln('\t\t\treturn ${vname}.decode(pb_value)!.json_value_d(depth)!, ${wrapped}')
 		b.writeln('\t\t}')
 	}
 	b.writeln("\t\telse { return error('protojson: unresolvable Any type `\${pb_name}`') }")
@@ -382,7 +382,7 @@ fn (mut g Gen) emit_any_json_resolver(mut b strings.Builder) {
 		wrapped := loc.pkg_str == 'google.protobuf' && wkt_value_wrapped(loc.msg.name)
 		b.writeln("\t\t'${full}' {")
 		if wrapped {
-			b.writeln("\t\t\tpb_v := pb_obj['value'] or { return error('protojson: Any of ${full} missing \"value\"') }")
+			b.writeln('\t\t\tpb_v := pb_obj[\'value\'] or { return error(\'protojson: Any of ${full} missing "value"\') }')
 			b.writeln('\t\t\treturn ${vname}.from_json_value(pb_v)!.encode()')
 		} else {
 			b.writeln('\t\t\tmut pb_inner := pb_obj.clone()')
@@ -1147,7 +1147,9 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 	if fld.oneof != '' {
 		arm_size := match info.kind {
 			.scalar { scalar_size_expr(fld.typ, n, 'ov.value') }
-			.enum_ { 'protobuf.tag_len(${n}) + protobuf.varint_len(protobuf.int32_wire(int(ov.value)))' }
+			.enum_ {
+				'protobuf.tag_len(${n}) + protobuf.varint_len(protobuf.int32_wire(int(ov.value)))'
+			}
 			.message { 'protobuf.len_field_len(${n}, ov.value.encoded_size())' }
 		}
 		b.writeln('\tif ov := m.${sanitize(fld.oneof)} {')

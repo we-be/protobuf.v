@@ -238,3 +238,43 @@ fn test_json_nullvalue_input() ! {
 	assert m.choice != none && m.values.len == 3
 }')!
 }
+
+fn test_json_any_corrupt_payload() ! {
+	json_program('import "google/protobuf/any.proto"; message M { int32 n = 1; }', "fn main() {
+	for name in ['M', 'Unknown'] {
+		a := GoogleProtobuf_Any{type_url: 'type.googleapis.com/' + name, value: [u8(0x80)]}
+		if _ := a.json() { assert false, name }
+	}
+}")!
+}
+
+fn test_json_any_output_depth_limit() ! {
+	json_program('import "google/protobuf/any.proto"; message M {}', "fn main() {
+	mut a := GoogleProtobuf_Any{}
+	for _ in 0 .. 101 {
+		a = GoogleProtobuf_Any{type_url: 'type.googleapis.com/google.protobuf.Any', value: a.encode()}
+	}
+	if _ := a.json() { assert false }
+}")!
+}
+
+fn test_json_any_deep_binary_output_is_bounded() ! {
+	json_program('import "google/protobuf/any.proto"; message M {}', "fn main() {
+	mut a := GoogleProtobuf_Any{}
+	for _ in 0 .. 5000 {
+		a = GoogleProtobuf_Any{type_url: 'type.googleapis.com/google.protobuf.Any', value: a.encode()}
+	}
+	decoded := GoogleProtobuf_Any.decode(a.encode()) or { panic(err) }
+	if _ := decoded.json() { assert false }
+}")!
+}
+
+fn test_json_value_output_depth_limit() ! {
+	json_program('import "google/protobuf/struct.proto"; message M {}', 'fn main() {
+	mut v := GoogleProtobuf_Value{kind: GoogleProtobuf_Value_NullValue{}}
+	for _ in 0 .. 1001 {
+		v = GoogleProtobuf_Value{kind: GoogleProtobuf_Value_ListValue{value: GoogleProtobuf_ListValue{values: [v]}}}
+	}
+	if _ := v.json() { assert false }
+}')!
+}

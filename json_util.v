@@ -15,6 +15,9 @@ import time
 // Bound recursive JSON processing on untrusted input.
 pub const json_max_depth = 1000
 
+// Any resolution retains a decoded copy of each enclosing payload.
+pub const json_max_any_depth = 100
+
 pub fn json_parse(src string) !json2.Any {
 	json_precheck(src)!
 	mut p := JsonParser{ src: src }
