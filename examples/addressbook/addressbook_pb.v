@@ -94,13 +94,17 @@ pub fn (m &Person) encode() []u8 {
 
 pub fn Person.decode(buf []u8) !Person {
 	mut m := Person{}
-	m.merge_from(buf, 0)!
+	m.pb_merge(buf, 0)!
 	return m
 }
 
 // merge_from decodes buf into m, merging as protobuf does: scalars
-// overwrite, repeated fields append, messages merge. depth is 0 at a root.
-pub fn (mut m Person) merge_from(buf []u8, depth int) ! {
+// overwrite, repeated fields append, messages merge.
+pub fn (mut m Person) merge_from(buf []u8) ! {
+	m.pb_merge(buf, 0)!
+}
+
+fn (mut m Person) pb_merge(buf []u8, depth int) ! {
 	if depth > protobuf.max_decode_depth {
 		return error('exceeded maximum recursion depth')
 	}
@@ -132,7 +136,7 @@ pub fn (mut m Person) merge_from(buf []u8, depth int) ! {
 			4 {
 				if wt == .len_delim {
 					mut phones_v := Person_PhoneNumber{}
-					phones_v.merge_from(d.read_view()!, depth + 1)!
+					phones_v.pb_merge(d.read_view()!, depth + 1)!
 					m.phones << phones_v
 					continue
 				}
@@ -192,13 +196,17 @@ pub fn (m &Person_PhoneNumber) encode() []u8 {
 
 pub fn Person_PhoneNumber.decode(buf []u8) !Person_PhoneNumber {
 	mut m := Person_PhoneNumber{}
-	m.merge_from(buf, 0)!
+	m.pb_merge(buf, 0)!
 	return m
 }
 
 // merge_from decodes buf into m, merging as protobuf does: scalars
-// overwrite, repeated fields append, messages merge. depth is 0 at a root.
-pub fn (mut m Person_PhoneNumber) merge_from(buf []u8, depth int) ! {
+// overwrite, repeated fields append, messages merge.
+pub fn (mut m Person_PhoneNumber) merge_from(buf []u8) ! {
+	m.pb_merge(buf, 0)!
+}
+
+fn (mut m Person_PhoneNumber) pb_merge(buf []u8, depth int) ! {
 	if depth > protobuf.max_decode_depth {
 		return error('exceeded maximum recursion depth')
 	}
@@ -282,13 +290,17 @@ pub fn (m &AddressBook) encode() []u8 {
 
 pub fn AddressBook.decode(buf []u8) !AddressBook {
 	mut m := AddressBook{}
-	m.merge_from(buf, 0)!
+	m.pb_merge(buf, 0)!
 	return m
 }
 
 // merge_from decodes buf into m, merging as protobuf does: scalars
-// overwrite, repeated fields append, messages merge. depth is 0 at a root.
-pub fn (mut m AddressBook) merge_from(buf []u8, depth int) ! {
+// overwrite, repeated fields append, messages merge.
+pub fn (mut m AddressBook) merge_from(buf []u8) ! {
+	m.pb_merge(buf, 0)!
+}
+
+fn (mut m AddressBook) pb_merge(buf []u8, depth int) ! {
 	if depth > protobuf.max_decode_depth {
 		return error('exceeded maximum recursion depth')
 	}
@@ -302,7 +314,7 @@ pub fn (mut m AddressBook) merge_from(buf []u8, depth int) ! {
 			1 {
 				if wt == .len_delim {
 					mut people_v := Person{}
-					people_v.merge_from(d.read_view()!, depth + 1)!
+					people_v.pb_merge(d.read_view()!, depth + 1)!
 					m.people << people_v
 					continue
 				}

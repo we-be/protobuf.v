@@ -577,6 +577,7 @@ fn test_c_message_type() ! {
 
 fn test_capitalized_type_collision() {
 	assert_type_collision_rejected('syntax = "proto3"; message foo {} message Foo {}')
+}
 
 // generated wire code against hostile and edge-case input: one harness
 // binary, built on first use, runs one check per failure mode

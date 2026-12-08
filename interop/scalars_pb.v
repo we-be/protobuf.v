@@ -83,13 +83,17 @@ pub fn (m &Nested) encode() []u8 {
 
 pub fn Nested.decode(buf []u8) !Nested {
 	mut m := Nested{}
-	m.merge_from(buf, 0)!
+	m.pb_merge(buf, 0)!
 	return m
 }
 
 // merge_from decodes buf into m, merging as protobuf does: scalars
-// overwrite, repeated fields append, messages merge. depth is 0 at a root.
-pub fn (mut m Nested) merge_from(buf []u8, depth int) ! {
+// overwrite, repeated fields append, messages merge.
+pub fn (mut m Nested) merge_from(buf []u8) ! {
+	m.pb_merge(buf, 0)!
+}
+
+fn (mut m Nested) pb_merge(buf []u8, depth int) ! {
 	if depth > protobuf.max_decode_depth {
 		return error('exceeded maximum recursion depth')
 	}
@@ -653,13 +657,17 @@ pub fn (m &Scalars) encode() []u8 {
 
 pub fn Scalars.decode(buf []u8) !Scalars {
 	mut m := Scalars{}
-	m.merge_from(buf, 0)!
+	m.pb_merge(buf, 0)!
 	return m
 }
 
 // merge_from decodes buf into m, merging as protobuf does: scalars
-// overwrite, repeated fields append, messages merge. depth is 0 at a root.
-pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
+// overwrite, repeated fields append, messages merge.
+pub fn (mut m Scalars) merge_from(buf []u8) ! {
+	m.pb_merge(buf, 0)!
+}
+
+fn (mut m Scalars) pb_merge(buf []u8, depth int) ! {
 	if depth > protobuf.max_decode_depth {
 		return error('exceeded maximum recursion depth')
 	}
@@ -790,7 +798,7 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 			19 {
 				if wt == .len_delim {
 					mut nested_v := m.nested or { Nested{} }
-					nested_v.merge_from(d.read_view()!, depth + 1)!
+					nested_v.pb_merge(d.read_view()!, depth + 1)!
 					m.nested = nested_v
 					continue
 				}
@@ -798,7 +806,7 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 			20 {
 				if wt == .len_delim {
 					mut rn_v := Nested{}
-					rn_v.merge_from(d.read_view()!, depth + 1)!
+					rn_v.pb_merge(d.read_view()!, depth + 1)!
 					m.rn << rn_v
 					continue
 				}
@@ -881,7 +889,7 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 							}
 							2 {
 								if mw == .len_delim {
-									mv.merge_from(sub.read_view()!, depth + 1)!
+									mv.pb_merge(sub.read_view()!, depth + 1)!
 									continue
 								}
 							}
@@ -977,7 +985,7 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 							cn_v = cur.value
 						}
 					}
-					cn_v.merge_from(d.read_view()!, depth + 1)!
+					cn_v.pb_merge(d.read_view()!, depth + 1)!
 					m.choice = Scalars_Cn{
 						value: cn_v
 					}
@@ -987,7 +995,7 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 			29 {
 				if wt == .len_delim {
 					mut ts_v := m.ts or { GoogleProtobuf_Timestamp{} }
-					ts_v.merge_from(d.read_view()!, depth + 1)!
+					ts_v.pb_merge(d.read_view()!, depth + 1)!
 					m.ts = ts_v
 					continue
 				}
@@ -1001,7 +1009,7 @@ pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
 			31 {
 				if wt == .len_delim {
 					mut packed_v := m.packed or { GoogleProtobuf_Any{} }
-					packed_v.merge_from(d.read_view()!, depth + 1)!
+					packed_v.pb_merge(d.read_view()!, depth + 1)!
 					m.packed = packed_v
 					continue
 				}
@@ -1432,13 +1440,17 @@ pub fn (m &GoogleProtobuf_Timestamp) encode() []u8 {
 
 pub fn GoogleProtobuf_Timestamp.decode(buf []u8) !GoogleProtobuf_Timestamp {
 	mut m := GoogleProtobuf_Timestamp{}
-	m.merge_from(buf, 0)!
+	m.pb_merge(buf, 0)!
 	return m
 }
 
 // merge_from decodes buf into m, merging as protobuf does: scalars
-// overwrite, repeated fields append, messages merge. depth is 0 at a root.
-pub fn (mut m GoogleProtobuf_Timestamp) merge_from(buf []u8, depth int) ! {
+// overwrite, repeated fields append, messages merge.
+pub fn (mut m GoogleProtobuf_Timestamp) merge_from(buf []u8) ! {
+	m.pb_merge(buf, 0)!
+}
+
+fn (mut m GoogleProtobuf_Timestamp) pb_merge(buf []u8, depth int) ! {
 	if depth > protobuf.max_decode_depth {
 		return error('exceeded maximum recursion depth')
 	}
@@ -1586,13 +1598,17 @@ pub fn (m &GoogleProtobuf_Any) encode() []u8 {
 
 pub fn GoogleProtobuf_Any.decode(buf []u8) !GoogleProtobuf_Any {
 	mut m := GoogleProtobuf_Any{}
-	m.merge_from(buf, 0)!
+	m.pb_merge(buf, 0)!
 	return m
 }
 
 // merge_from decodes buf into m, merging as protobuf does: scalars
-// overwrite, repeated fields append, messages merge. depth is 0 at a root.
-pub fn (mut m GoogleProtobuf_Any) merge_from(buf []u8, depth int) ! {
+// overwrite, repeated fields append, messages merge.
+pub fn (mut m GoogleProtobuf_Any) merge_from(buf []u8) ! {
+	m.pb_merge(buf, 0)!
+}
+
+fn (mut m GoogleProtobuf_Any) pb_merge(buf []u8, depth int) ! {
 	if depth > protobuf.max_decode_depth {
 		return error('exceeded maximum recursion depth')
 	}

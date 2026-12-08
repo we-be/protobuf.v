@@ -834,7 +834,7 @@ fn (mut g Gen) emit_message(mut b strings.Builder, path []string, m Message) ! {
 	b.writeln('')
 	b.writeln('pub fn ${vname}.decode(buf []u8) !${vname} {')
 	b.writeln('\tmut m := ${vname}{}')
-	b.writeln('\tm.merge_from(buf, 0)!')
+	b.writeln('\tm.pb_merge(buf, 0)!')
 	b.writeln('\treturn m')
 	b.writeln('}')
 
@@ -844,8 +844,12 @@ fn (mut g Gen) emit_message(mut b strings.Builder, path []string, m Message) ! {
 	// instead of overflowing the stack.
 	b.writeln('')
 	b.writeln('// merge_from decodes buf into m, merging as protobuf does: scalars')
-	b.writeln('// overwrite, repeated fields append, messages merge. depth is 0 at a root.')
-	b.writeln('pub fn (mut m ${vname}) merge_from(buf []u8, depth int) ! {')
+	b.writeln('// overwrite, repeated fields append, messages merge.')
+	b.writeln('pub fn (mut m ${vname}) merge_from(buf []u8) ! {')
+	b.writeln('\tm.pb_merge(buf, 0)!')
+	b.writeln('}')
+	b.writeln('')
+	b.writeln('fn (mut m ${vname}) pb_merge(buf []u8, depth int) ! {')
 	b.writeln('\tif depth > protobuf.max_decode_depth {')
 	b.writeln("\t\treturn error('exceeded maximum recursion depth')")
 	b.writeln('\t}')
@@ -1318,7 +1322,7 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 				'\t\t${name}_v = ${deref}cur.value',
 				'\t}',
 				'}',
-				'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+				'${name}_v.pb_merge(d.read_view()!, depth + 1)!',
 				'm.${of} = ${arm}{',
 				'\tvalue: ${addr}${name}_v',
 				'}',
@@ -1341,7 +1345,7 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 		val_stmt := match info.kind {
 			.scalar { 'mv = sub.${scalar_reader(fld.typ)}()!' }
 			.enum_ { 'mv = unsafe { ${info.vtype}(sub.read_int32()!) }' }
-			.message { 'mv.merge_from(sub.read_view()!, depth + 1)!' }
+			.message { 'mv.pb_merge(sub.read_view()!, depth + 1)!' }
 		}
 		// missing or mistyped key and value fields leave zero values; last
 		// entry wins on duplicate keys, both per the proto3 spec
@@ -1366,7 +1370,7 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 		if info.kind == .message {
 			lines << wt_case('wt', wt, [
 				'mut ${name}_v := ${info.vtype}{}',
-				'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+				'${name}_v.pb_merge(d.read_view()!, depth + 1)!',
 				'm.${name} << ${name}_v',
 			])
 		} else if is_packable(fld.typ) || info.kind == .enum_ {
@@ -1399,13 +1403,13 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 						'if old := m.${name} {',
 						'\t${name}_v = *old',
 						'}',
-						'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+						'${name}_v.pb_merge(d.read_view()!, depth + 1)!',
 						'm.${name} = &${name}_v',
 					])
 				} else {
 					lines << wt_case('wt', wt, [
 						'mut ${name}_v := m.${name} or { ${info.vtype}{} }',
-						'${name}_v.merge_from(d.read_view()!, depth + 1)!',
+						'${name}_v.pb_merge(d.read_view()!, depth + 1)!',
 						'm.${name} = ${name}_v',
 					])
 				}
