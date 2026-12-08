@@ -676,6 +676,17 @@ fn (mut g Gen) emit_enum(mut b strings.Builder, path []string, e Enum) ! {
 	}
 }
 
+// A single-arm oneof is a V alias, so its value cannot use an `is` guard.
+fn (g &Gen) oneof_arm_count(vname string, name string) int {
+	loc := g.locs[vname] or { return 0 }
+	for o in loc.msg.oneofs {
+		if o.name == name {
+			return o.arms.len
+		}
+	}
+	return 0
+}
+
 fn (mut g Gen) emit_message(mut b strings.Builder, path []string, m Message) ! {
 	vname := g.vname_for(g.cur_file_pkg, path, m.name)
 	mut scope := path.clone()
@@ -999,17 +1010,23 @@ fn (mut g Gen) emit_encode_field(mut b strings.Builder, scope []string, vname st
 	name := sanitize(fld.name)
 	n := fld.number
 	if fld.oneof != '' {
+		guard := g.oneof_arm_count(vname, fld.oneof) > 1
+		ind := if guard { '\t\t\t' } else { '\t\t' }
 		arm_write := match info.kind {
 			.scalar { 'e.${tagged_writer(fld.typ)}(${n}, ov.value)' }
 			.enum_ { 'e.write_int32_field(${n}, int(ov.value))' }
 			.message {
-				'e.write_tag(${n}, .len_delim)\n\t\t\te.write_varint(u64(pb_sz[pb_at]))\n\t\t\tpb_at = ov.value.pb_write(mut e, pb_sz, pb_at + 1)'
+				'e.write_tag(${n}, .len_delim)\n${ind}e.write_varint(u64(pb_sz[pb_at]))\n${ind}pb_at = ov.value.pb_write(mut e, pb_sz, pb_at + 1)'
 			}
 		}
 		b.writeln('\tif ov := m.${sanitize(fld.oneof)} {')
-		b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
-		b.writeln('\t\t\t${arm_write}')
-		b.writeln('\t\t}')
+		if guard {
+			b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
+		}
+		b.writeln('${ind}${arm_write}')
+		if guard {
+			b.writeln('\t\t}')
+		}
 		b.writeln('\t}')
 		return
 	}
@@ -1145,6 +1162,8 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 	name := sanitize(fld.name)
 	n := fld.number
 	if fld.oneof != '' {
+		guard := g.oneof_arm_count(vname, fld.oneof) > 1
+		ind := if guard { '\t\t\t' } else { '\t\t' }
 		arm_size := match info.kind {
 			.scalar { scalar_size_expr(fld.typ, n, 'ov.value') }
 			.enum_ {
@@ -1153,14 +1172,18 @@ fn (mut g Gen) emit_size_field(mut b strings.Builder, scope []string, vname stri
 			.message { 'protobuf.len_field_len(${n}, ov.value.encoded_size())' }
 		}
 		b.writeln('\tif ov := m.${sanitize(fld.oneof)} {')
-		b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
-		if rec && info.kind == .message {
-			write_rec_size(mut b, '\t\t\t', 'ov.value')
-			b.writeln('\t\t\tn += protobuf.len_field_len(${n}, pb_n)')
-		} else {
-			b.writeln('\t\t\tn += ${arm_size}')
+		if guard {
+			b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
 		}
-		b.writeln('\t\t}')
+		if rec && info.kind == .message {
+			write_rec_size(mut b, ind, 'ov.value')
+			b.writeln('${ind}n += protobuf.len_field_len(${n}, pb_n)')
+		} else {
+			b.writeln('${ind}n += ${arm_size}')
+		}
+		if guard {
+			b.writeln('\t\t}')
+		}
 		b.writeln('\t}')
 		return
 	}
@@ -1318,18 +1341,20 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 			// a message oneof arm merges with a prior value of the SAME arm;
 			// a different prior arm is replaced (merge with empty = the new one)
 			deref, addr := if g.is_boxed(scope, fld.number) { '*', '&' } else { '', '' }
-			lines << wt_case('wt', wt, [
-				'mut ${name}_v := ${info.vtype}{}',
-				'if cur := m.${of} {',
-				'\tif cur is ${arm} {',
-				'\t\t${name}_v = ${deref}cur.value',
-				'\t}',
+			mut body := ['mut ${name}_v := ${info.vtype}{}', 'if cur := m.${of} {']
+			if g.oneof_arm_count(vname, fld.oneof) > 1 {
+				body << ['\tif cur is ${arm} {', '\t\t${name}_v = ${deref}cur.value', '\t}']
+			} else {
+				body << '\t${name}_v = ${deref}cur.value'
+			}
+			body << [
 				'}',
 				'${name}_v.pb_merge(d.read_view()!, depth + 1)!',
 				'm.${of} = ${arm}{',
 				'\tvalue: ${addr}${name}_v',
 				'}',
-			])
+			]
+			lines << wt_case('wt', wt, body)
 		} else {
 			arm_read := if info.kind == .enum_ {
 				'unsafe { ${info.vtype}(d.read_int32()!) }'

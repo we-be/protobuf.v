@@ -828,3 +828,71 @@ message Maps {
 	}
 	assert failures.len == 0, failures.join('\n')
 }
+
+fn check_single_arm_oneof(name string, schema string, body string, json_body string) ! {
+	f := parse('syntax = "proto3"; ${schema}')!
+	mut failures := []string{}
+	for json in [false, true] {
+		dir := os.join_path(os.temp_dir(), 'vpbgen_one_arm_${name}_${json}_${os.getpid()}')
+		os.mkdir_all(dir)!
+		defer { os.rmdir_all(dir) or {} }
+		os.write_file(os.join_path(dir, 'oneof_pb.v'), generate(f, GenOpts{ json: json })!)!
+		json_check := if json { json_body } else { '' }
+		os.write_file(os.join_path(dir, 'main.v'), 'fn main() {\n${body}\n${json_check}\n}')!
+		vexe := os.getenv_opt('VEXE') or { 'v' }
+		res := os.exec([vexe, 'run', dir])
+		if res.exit_code != 0 {
+			failures << 'json=${json}: ${res.output}'
+		}
+	}
+	assert failures.len == 0, failures.join('\n')
+}
+
+fn test_single_scalar_arm_roundtrip() ! {
+	check_single_arm_oneof('scalar', 'message Scalar { oneof r { int32 a = 1; } }', '
+	m := Scalar{r: Scalar_A{value: 7}}
+	z := Scalar{r: Scalar_A{value: 0}}
+	assert (Scalar.decode(m.encode()) or { panic(err) }) == m
+	assert (Scalar.decode(z.encode()) or { panic(err) }).r != none
+	assert m.encoded_size() == m.encode().len
+	assert Scalar{}.encode().len == 0
+	', '
+	assert (Scalar.from_json(m.json() or { panic(err) }) or { panic(err) }) == m
+	assert (Scalar.from_json_value(z.json_value() or { panic(err) }) or { panic(err) }).r != none
+	assert (Scalar.from_json("{}") or { panic(err) }).r == none
+	')!
+}
+
+fn test_single_string_arm_roundtrip() ! {
+	check_single_arm_oneof('string', 'message Text { oneof r { string s = 1; } }', '
+	m := Text{r: Text_S{value: "hi"}}
+	z := Text{r: Text_S{value: ""}}
+	assert (Text.decode(m.encode()) or { panic(err) }) == m
+	assert (Text.decode(z.encode()) or { panic(err) }).r != none
+	assert m.encoded_size() == m.encode().len
+	', '
+	assert (Text.from_json(m.json() or { panic(err) }) or { panic(err) }) == m
+	assert (Text.from_json_value(z.json_value() or { panic(err) }) or { panic(err) }).r != none
+	')!
+}
+
+fn test_single_message_arm_roundtrip_and_merge() ! {
+	check_single_arm_oneof('message', 'message Payload { int32 a = 1; string b = 2; }
+message Envelope { oneof r { Payload inner = 1; } }', '
+	m := Envelope{r: Envelope_Inner{value: Payload{a: 5}}}
+	n := Envelope{r: Envelope_Inner{value: Payload{b: "hi"}}}
+	want := Envelope{r: Envelope_Inner{value: Payload{a: 5, b: "hi"}}}
+	assert (Envelope.decode(m.encode()) or { panic(err) }) == m
+	assert m.encoded_size() == m.encode().len
+	mut merged := Envelope{}
+	merged.merge_from(m.encode()) or { panic(err) }
+	merged.merge_from(n.encode()) or { panic(err) }
+	assert merged == want
+	mut both := m.encode()
+	both << n.encode()
+	assert (Envelope.decode(both) or { panic(err) }) == want
+	', '
+	assert (Envelope.from_json(m.json() or { panic(err) }) or { panic(err) }) == m
+	assert (Envelope.from_json_value(want.json_value() or { panic(err) }) or { panic(err) }) == want
+	')!
+}

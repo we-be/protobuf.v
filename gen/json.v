@@ -262,10 +262,16 @@ fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname 
 	name := sanitize(fld.name)
 	jn := v_str_lit(field_json_name(fld))
 	if fld.oneof != '' {
+		guard := g.oneof_arm_count(vname, fld.oneof) > 1
+		ind := if guard { '\t\t\t' } else { '\t\t' }
 		b.writeln('\tif ov := m.${sanitize(fld.oneof)} {')
-		b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
-		b.writeln('\t\t\to[${jn}] = ${g.json_field_emit(info, fld, 'ov.value')}')
-		b.writeln('\t\t}')
+		if guard {
+			b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
+		}
+		b.writeln('${ind}o[${jn}] = ${g.json_field_emit(info, fld, 'ov.value')}')
+		if guard {
+			b.writeln('\t\t}')
+		}
 		b.writeln('\t}')
 		return
 	}
