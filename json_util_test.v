@@ -215,3 +215,16 @@ fn test_json_numeric_negative_zero_keeps_float_sign() ! {
 		assert math.f64_bits(json_f64v(json_parse(s)!)!) == u64(0x8000000000000000)
 	}
 }
+
+fn test_json_numbers_never_round_into_integers() ! {
+	for s in ['-9223372036854775809', '9007199254740993.1', '1.00000000000000000001', '1e-1000'] {
+		a := json_parse(s)!
+		if _ := json_intv(a) {
+			assert false, s
+		}
+		json_f64v(a)!
+		if _ := json_object(a) {
+			assert false, s
+		}
+	}
+}

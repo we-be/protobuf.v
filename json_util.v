@@ -136,7 +136,11 @@ fn (mut p JsonParser) value() !json2.Any {
 				return json2.Any(v)
 			}
 			if v := json_key_u64(s) { return json2.Any(v) }
-			return json2.Any(strconv.atof64(s)!)
+			// time.Time cannot originate from a JSON token, so object data cannot forge this marker.
+			return json2.Any({
+				'\x00number': json2.Any(s.clone())
+				'\x00marker': json2.Any(time.Time{})
+			})
 		}
 	}
 }
@@ -249,7 +253,23 @@ fn is_json_number(s string) bool {
 	return i == n
 }
 
+fn json_number_literal(a json2.Any) ?string {
+	if a is map[string]json2.Any {
+		if a.len != 2 { return none }
+		marker := a['\x00marker'] or { return none }
+		lit := a['\x00number'] or { return none }
+		if marker is time.Time && lit is string { return lit }
+	}
+	return none
+}
+
+pub fn json_is_number(a json2.Any) bool {
+	if _ := json_number_literal(a) { return true }
+	return false
+}
+
 pub fn json_object(a json2.Any) !map[string]json2.Any {
+	if json_is_number(a) { return error('protojson: expected object, got number') }
 	if a is map[string]json2.Any {
 		return a
 	}
@@ -279,6 +299,7 @@ pub fn json_boolv(a json2.Any) !bool {
 }
 
 pub fn json_intv(a json2.Any) !i64 {
+	if lit := json_number_literal(a) { return json_key_i64(lit) }
 	match a {
 		i64 {
 			return a
@@ -334,6 +355,7 @@ pub fn json_intv(a json2.Any) !i64 {
 }
 
 pub fn json_uintv(a json2.Any) !u64 {
+	if lit := json_number_literal(a) { return json_key_u64(lit) }
 	match a {
 		u64 {
 			return a
@@ -376,6 +398,13 @@ pub fn json_uintv(a json2.Any) !u64 {
 }
 
 pub fn json_floatv(a json2.Any) !f64 {
+	if lit := json_number_literal(a) {
+		v := strconv.atof64(lit)!
+		if math.is_nan(v) || math.is_inf(v, 0) {
+			return error('protojson: number out of float range')
+		}
+		return v
+	}
 	match a {
 		f64 {
 			return a
