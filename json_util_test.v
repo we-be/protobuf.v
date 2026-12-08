@@ -184,3 +184,15 @@ fn test_json_strings_validate_unicode() ! {
 	}
 	assert json_stringv(json_parse('"\\ud83d\\ude00"')!)! == '😀'
 }
+
+fn test_json_timestamp_grammar() ! {
+	for s in ['2024-01-01T00:00:00+05:00Z', '2024-01-01T00:00:00-junk-01:00',
+		'2024-01-01T00:00:00+0a:00', '2024-01-01T00:00:00.1234567891Z', '2023-02-29T00:00:00Z',
+		'2024-01-01T24:00:00Z'] {
+		if _, _ := parse_timestamp_rfc3339(s) {
+			assert false, s
+		}
+	}
+	secs, nanos := parse_timestamp_rfc3339('2024-01-01T00:00:00.123+05:00')!
+	assert secs == 1704049200 && nanos == 123000000
+}

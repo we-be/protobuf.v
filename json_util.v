@@ -454,23 +454,60 @@ pub fn json_f64v(a json2.Any) !f64 {
 	return v
 }
 
-// Strict RFC3339 for a protojson Timestamp: requires the uppercase `T`
-// date/time separator and an uppercase `Z` (or a numeric offset), and enforces
-// the 0001-01-01..9999-12-31 range. Returns (seconds, nanos). protoc's parser
-// rejects lowercase t/z and a space separator, so we do too.
+fn json_decimal_digits(s string) !int {
+	mut n := 0
+	if s == '' { return error('protojson: missing digits') }
+	for c in s {
+		if c < `0` || c > `9` { return error('protojson: expected decimal digits') }
+		n = n * 10 + int(c - `0`)
+	}
+	return n
+}
+
+// Validate the whole RFC3339 token before computing the UTC instant.
 pub fn parse_timestamp_rfc3339(s string) !(i64, int) {
-	if s.len < 20 || s[10] != `T` {
-		return error('protojson: timestamp needs the uppercase T separator')
+	if s.len < 20 || s[4] != `-` || s[7] != `-` || s[10] != `T`
+		|| s[13] != `:` || s[16] != `:` {
+		return error('protojson: invalid timestamp')
 	}
-	if s.ends_with('z') {
-		return error('protojson: timestamp zone must be uppercase Z')
+	year := json_decimal_digits(s[..4])!
+	month := json_decimal_digits(s[5..7])!
+	day := json_decimal_digits(s[8..10])!
+	hour := json_decimal_digits(s[11..13])!
+	minute := json_decimal_digits(s[14..16])!
+	second := json_decimal_digits(s[17..19])!
+	if year < 1 || day < 1 || day > time.days_in_month(month, year)!
+		|| hour > 23 || minute > 59 || second > 59 {
+		return error('protojson: invalid timestamp fields')
 	}
-	t := time.parse_rfc3339(s) or { return error('protojson: bad timestamp `${s}`') }
-	secs := t.unix()
+	mut pos := 19
+	mut nanos := 0
+	if s[pos] == `.` {
+		pos++
+		start := pos
+		for pos < s.len && s[pos] >= `0` && s[pos] <= `9` { pos++ }
+		n := pos - start
+		if n < 1 || n > 9 { return error('protojson: invalid timestamp fraction') }
+		nanos = json_decimal_digits(s[start..pos])!
+		for _ in n .. 9 { nanos *= 10 }
+	}
+	mut offset := 0
+	if pos + 1 == s.len && s[pos] == `Z` {
+	} else if pos + 6 == s.len && s[pos] in [`+`, `-`] && s[pos + 3] == `:` {
+		oh := json_decimal_digits(s[pos + 1..pos + 3])!
+		om := json_decimal_digits(s[pos + 4..])!
+		if oh > 23 || om > 59 { return error('protojson: invalid timestamp offset') }
+		offset = (oh * 60 + om) * 60
+		if s[pos] == `-` { offset = -offset }
+	} else {
+		return error('protojson: invalid timestamp zone')
+	}
+	t := time.new(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+	secs := t.unix() - offset
 	if secs < -62135596800 || secs > 253402300799 {
-		return error('protojson: timestamp out of range `${s}`')
+		return error('protojson: timestamp out of range')
 	}
-	return secs, t.nanosecond
+	return secs, nanos
 }
 
 // Duration has its own decimal grammar; integer-field exponent forms do not apply.
