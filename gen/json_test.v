@@ -289,3 +289,16 @@ fn test_json_invalid_utf8_output() ! {
 	}
 }")!
 }
+
+fn test_json_fieldmask_paths() ! {
+	json_program('import "google/protobuf/field_mask.proto"; message M {}', 'fn main() {
+	for s in [\'foo_bar\', \'a,,b\', \'a,\', \'a..b\', \'1a\'] {
+		if _ := GoogleProtobuf_FieldMask.from_json(\'"\${s}"\') { assert false, s }
+	}
+	for p in [\'\', \'barBar\', \'foo__bar\', \'foo_\', \'foo_2\'] {
+		if _ := (GoogleProtobuf_FieldMask{paths: [p]}).json() { assert false, p }
+	}
+	m := GoogleProtobuf_FieldMask.from_json(\'"fooBar,baz.quxQuux"\') or { panic(err) }
+	assert m.paths == [\'foo_bar\', \'baz.qux_quux\']
+}')!
+}

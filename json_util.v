@@ -591,41 +591,63 @@ pub fn json_uint32v(a json2.Any) !u32 {
 	return u32(v)
 }
 
-// FieldMask paths: snake_case segments <-> lowerCamel segments
+// FieldMask paths: snake_case segments <-> lowerCamel segments.
 pub fn json_camel_path(p string) string {
-	mut segs := []string{}
-	for seg in p.split('.') {
-		mut out := ''
-		mut up := false
-		for c in seg {
-			if c == `_` {
-				up = true
-			} else if up {
-				out += c.ascii_str().to_upper()
-				up = false
-			} else {
-				out += c.ascii_str()
-			}
+	mut out := []u8{cap: p.len}
+	mut up := false
+	for c in p {
+		if c == `_` {
+			up = true
+			continue
 		}
-		segs << out
+		out << if up && c >= `a` && c <= `z` { c - 32 } else { c }
+		up = false
 	}
-	return segs.join('.')
+	return out.bytestr()
 }
 
 pub fn json_snake_path(p string) string {
-	mut segs := []string{}
-	for seg in p.split('.') {
-		mut out := ''
-		for c in seg {
-			if c >= `A` && c <= `Z` {
-				out += '_' + c.ascii_str().to_lower()
-			} else {
-				out += c.ascii_str()
-			}
+	mut out := []u8{cap: p.len}
+	for c in p {
+		if c >= `A` && c <= `Z` {
+			out << `_`
+			out << c + 32
+		} else {
+			out << c
 		}
-		segs << out
 	}
-	return segs.join('.')
+	return out.bytestr()
+}
+
+fn json_valid_path(p string) bool {
+	mut start := true
+	for c in p {
+		if c == `.` {
+			if start { return false }
+			start = true
+			continue
+		}
+		letter := c == `_` || (c >= `a` && c <= `z`) || (c >= `A` && c <= `Z`)
+		if !letter && (start || c < `0` || c > `9`) { return false }
+		start = false
+	}
+	return !start
+}
+
+pub fn json_camel_path_checked(p string) !string {
+	camel := json_camel_path(p)
+	if !json_valid_path(p) || json_snake_path(camel) != p {
+		return error('protojson: irreversible FieldMask path')
+	}
+	return camel
+}
+
+pub fn json_snake_path_checked(p string) !string {
+	snake := json_snake_path(p)
+	if p.contains('_') || !json_valid_path(snake) {
+		return error('protojson: invalid FieldMask path')
+	}
+	return snake
 }
 
 // map keys arrive as strings regardless of the proto key type

@@ -2,6 +2,7 @@ module protobuf
 
 import json2
 import math
+import time
 
 // pins the two json2 pathologies json_precheck guards against: ~10k
 // nesting segfaults its recursive parser, and `{"a":[1,21` loops forever
@@ -195,4 +196,12 @@ fn test_json_timestamp_grammar() ! {
 	}
 	secs, nanos := parse_timestamp_rfc3339('2024-01-01T00:00:00.123+05:00')!
 	assert secs == 1704049200 && nanos == 123000000
+}
+
+fn test_json_path_conversion_is_linear() {
+	camel := 'aB'.repeat(100000)
+	sw := time.new_stopwatch()
+	snake := json_snake_path(camel)
+	assert json_camel_path(snake) == camel
+	assert sw.elapsed().milliseconds() < 500
 }
