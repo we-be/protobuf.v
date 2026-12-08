@@ -61,8 +61,7 @@ message Scalars {
   google.protobuf.Any packed = 31;
 }
 
-// parsed into the AST (and type-checked) but emits no code yet; stub
-// codegen arrives with the grpc module
+// Parsed and type-checked here; vpbgen -grpc emits client and server stubs.
 service ScalarService {
   rpc Roundtrip (Scalars) returns (Scalars);
   rpc Watch (Nested) returns (stream Scalars);

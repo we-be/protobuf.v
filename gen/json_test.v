@@ -120,7 +120,7 @@ fn main() {
 	assert j.contains(\'"maybeBig":"42"\'), j
 	assert j.contains(\'"k":[1.5,null]\'), j
 	assert j.contains(\'"mask":"userName,meta.subField"\'), j
-	assert !j.contains(\'smallRatio\') == false || true
+	assert j.contains(\'"smallRatio":1.25\'), j
 	// roundtrip equality
 	q := Pet.from_json(j) or { panic(err) }
 	// compare via canonical encoding: it is deterministic (maps key-sorted) and
