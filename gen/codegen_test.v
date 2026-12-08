@@ -607,6 +607,7 @@ message Wire {
 
 const wire_main = "module main
 
+import math
 import os
 import time
 import protobuf
@@ -677,6 +678,16 @@ fn main() {
 			}
 			assert m.mi.len == 1 && m.mi[0] == 7
 		}
+		'negzero' {
+			w := Wire{
+				f: math.f32_from_bits(0x80000000)
+				d: math.f64_from_bits(u64(1) << 63)
+			}
+			want := [u8(0x3d), 0x00, 0x00, 0x00, 0x80, 0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+				0x00, 0x80]
+			assert w.encode() == want
+			assert (Wire.decode(want) or { panic(err) }).encode() == want
+		}
 		'mapmerge' {
 			// one entry: key '', then value {name: 'a'}, then value {num: 5}
 			w := Wire.decode([u8(0x2a), 0x0b, 0x0a, 0x00, 0x12, 0x03, 0x0a, 0x01, 0x61, 0x12,
@@ -741,6 +752,10 @@ fn test_repeated_message_occurrences_merge_in_linear_time() {
 
 fn test_mistyped_known_field_is_kept_unknown() {
 	wire_check('wiretype')
+}
+
+fn test_negative_zero_float_is_encoded() {
+	wire_check('negzero')
 }
 
 fn test_map_entry_message_value_merges() {

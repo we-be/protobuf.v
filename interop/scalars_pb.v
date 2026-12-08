@@ -254,10 +254,10 @@ pub fn (m &Scalars) encoded_size() int {
 	if m.i.len > 0 {
 		n += protobuf.len_field_len(9, m.i.len)
 	}
-	if m.j != 0 {
+	if protobuf.f32_is_set(m.j) {
 		n += protobuf.tag_len(10) + 4
 	}
-	if m.k != 0 {
+	if protobuf.f64_is_set(m.k) {
 		n += protobuf.tag_len(11) + 8
 	}
 	if m.l != 0 {
@@ -362,10 +362,10 @@ fn (m &Scalars) pb_sizes(mut pb_sz []int) int {
 	if m.i.len > 0 {
 		n += protobuf.len_field_len(9, m.i.len)
 	}
-	if m.j != 0 {
+	if protobuf.f32_is_set(m.j) {
 		n += protobuf.tag_len(10) + 4
 	}
-	if m.k != 0 {
+	if protobuf.f64_is_set(m.k) {
 		n += protobuf.tag_len(11) + 8
 	}
 	if m.l != 0 {
@@ -499,10 +499,10 @@ fn (m &Scalars) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
 	if m.i.len > 0 {
 		e.write_bytes_field(9, m.i)
 	}
-	if m.j != 0 {
+	if protobuf.f32_is_set(m.j) {
 		e.write_float_field(10, m.j)
 	}
-	if m.k != 0 {
+	if protobuf.f64_is_set(m.k) {
 		e.write_double_field(11, m.k)
 	}
 	if m.l != 0 {
@@ -1065,10 +1065,10 @@ pub fn (m &Scalars) json_value() !json2.Any {
 	if m.i.len > 0 {
 		o['i'] = protobuf.json_b64(m.i)
 	}
-	if m.j != 0 {
+	if protobuf.f32_is_set(m.j) {
 		o['j'] = protobuf.json_f32(m.j)
 	}
-	if m.k != 0 {
+	if protobuf.f64_is_set(m.k) {
 		o['k'] = protobuf.json_f64(m.k)
 	}
 	if m.l != 0 {

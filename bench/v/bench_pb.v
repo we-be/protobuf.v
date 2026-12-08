@@ -141,7 +141,7 @@ pub fn (m &Person) encoded_size() int {
 	if m.active {
 		n += protobuf.tag_len(5) + 1
 	}
-	if m.score != 0 {
+	if protobuf.f64_is_set(m.score) {
 		n += protobuf.tag_len(6) + 8
 	}
 	if m.last_seen != 0 {
@@ -197,7 +197,7 @@ fn (m &Person) pb_sizes(mut pb_sz []int) int {
 	if m.active {
 		n += protobuf.tag_len(5) + 1
 	}
-	if m.score != 0 {
+	if protobuf.f64_is_set(m.score) {
 		n += protobuf.tag_len(6) + 8
 	}
 	if m.last_seen != 0 {
@@ -255,7 +255,7 @@ fn (m &Person) pb_write(mut e protobuf.Encoder, pb_sz []int, pb_from int) int {
 	if m.active {
 		e.write_bool_field(5, m.active)
 	}
-	if m.score != 0 {
+	if protobuf.f64_is_set(m.score) {
 		e.write_double_field(6, m.score)
 	}
 	if m.last_seen != 0 {

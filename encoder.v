@@ -57,6 +57,18 @@ pub fn (mut e Encoder) write_f64(v f64) {
 	e.write_fixed64(math.f64_bits(v))
 }
 
+// proto3 presence for a float or double: anything but +0.0 is written, -0.0
+// included, as protobuf-go and protoc do. `!= 0` alone would drop -0.0.
+@[inline]
+pub fn f32_is_set(v f32) bool {
+	return math.f32_bits(v) != 0
+}
+
+@[inline]
+pub fn f64_is_set(v f64) bool {
+	return math.f64_bits(v) != 0
+}
+
 // int32/int64/enum negatives sign-extend to 64 bits: always 10 bytes on the wire.
 pub fn (mut e Encoder) write_int32_field(field u32, v int) {
 	e.write_tag(field, .varint)

@@ -276,6 +276,9 @@ fn zero_check(t string, expr string) string {
 		'bool' { expr }
 		'string' { "${expr} != ''" }
 		'bytes' { '${expr}.len > 0' }
+		// -0.0 == 0, yet only +0.0 is the default: presence goes by the bits
+		'float' { 'protobuf.f32_is_set(${expr})' }
+		'double' { 'protobuf.f64_is_set(${expr})' }
 		else { '${expr} != 0' }
 	}
 }
