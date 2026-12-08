@@ -22,14 +22,16 @@ pub fn (d &Decoder) more() bool {
 // guarded by an explicit length check, so V's per-access bounds check is pure
 // overhead — on ARM, where it isn't branch-predicted away for free, it was
 // erasing our decode lead over Go. The manual guards are what keep this
-// memory-safe; don't drop one without dropping the attribute.
+// memory-safe; don't drop one without dropping the attribute. pos is public,
+// so the guards compare unsigned: a negative pos fails them like an
+// overrun instead of indexing before buf.
 //
 // read_varint stays tiny — single-byte case inline, multi-byte loop split into
 // a cold callee — so @[inline] is honored and typed value reads fold it in
 // instead of paying a call + by-value Optional return per field.
 @[direct_array_access; inline]
 pub fn (mut d Decoder) read_varint() !u64 {
-	if d.pos < d.buf.len {
+	if u64(d.pos) < u64(d.buf.len) {
 		b0 := d.buf[d.pos]
 		if b0 & 0x80 == 0 {
 			d.pos++
@@ -44,7 +46,7 @@ fn (mut d Decoder) read_varint_slow() !u64 {
 	mut result := u64(0)
 	mut shift := u32(0)
 	for shift < 70 {
-		if d.pos >= d.buf.len {
+		if u64(d.pos) >= u64(d.buf.len) {
 			return error('truncated varint')
 		}
 		b := d.buf[d.pos]
@@ -68,7 +70,7 @@ pub fn (mut d Decoder) read_tag() !(u32, WireType) {
 	// single-byte tag fast path: b0 in [0x08, 0x7f] is a one-byte varint whose
 	// field number is 1..15 (0x08 lower bound rejects field 0) — decoded inline
 	// without the read_varint call or the overlong-length check
-	if d.pos < d.buf.len {
+	if u64(d.pos) < u64(d.buf.len) {
 		b0 := d.buf[d.pos]
 		if b0 >= 0x08 && b0 < 0x80 {
 			d.pos++
@@ -208,7 +210,7 @@ pub fn (mut d Decoder) skip(wt WireType) ! {
 // the check folds into each caller instead of paying a call per field.
 @[inline]
 fn (mut d Decoder) advance(n int) ! {
-	if n < 0 || n > d.buf.len - d.pos {
+	if n < 0 || d.pos < 0 || n > d.buf.len - d.pos {
 		return error('truncated: need ${n} bytes, have ${d.buf.len - d.pos}')
 	}
 	d.pos += n

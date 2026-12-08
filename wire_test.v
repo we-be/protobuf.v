@@ -400,3 +400,30 @@ fn test_truncated_len_payload() ! {
 		assert false, 'expected skip error'
 	}
 }
+
+// pos is public, so a caller can start it below zero; the guards must refuse
+// that instead of indexing before buf
+fn test_negative_pos_is_refused() {
+	parent := [u8(0x7f), 0x05, 0x01, 0x02, 0x03, 0x04]
+	mut v := Decoder{
+		buf: parent[1..]
+		pos: -1
+	}
+	if _ := v.read_varint() {
+		assert false, 'read_varint'
+	}
+	mut t := Decoder{
+		buf: parent[1..]
+		pos: -1
+	}
+	if _, _ := t.read_tag() {
+		assert false, 'read_tag'
+	}
+	mut f := Decoder{
+		buf: parent[1..]
+		pos: -1
+	}
+	if _ := f.read_fixed32() {
+		assert false, 'read_fixed32'
+	}
+}
