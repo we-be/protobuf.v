@@ -25,21 +25,11 @@ fn color_to_json(v Color) json2.Any {
 fn color_from_json(a json2.Any) !Color {
 	if a is string {
 		match a {
-			'COLOR_UNSPECIFIED' {
-				return unsafe { Color(0) }
-			}
-			'RED' {
-				return unsafe { Color(1) }
-			}
-			'GREEN' {
-				return unsafe { Color(2) }
-			}
-			'BLUE' {
-				return unsafe { Color(3) }
-			}
-			else {
-				return error('protojson: unknown value `${a}` for Color')
-			}
+			'COLOR_UNSPECIFIED' { return unsafe { Color(0) } }
+			'RED' { return unsafe { Color(1) } }
+			'GREEN' { return unsafe { Color(2) } }
+			'BLUE' { return unsafe { Color(3) } }
+			else { return error('protojson: unknown value `${a}` for Color') }
 		}
 	}
 	return unsafe { Color(int(protobuf.json_intv(a)!)) }
@@ -83,6 +73,16 @@ pub fn (m &Nested) encode() []u8 {
 
 pub fn Nested.decode(buf []u8) !Nested {
 	mut m := Nested{}
+	m.merge_from(buf, 0)!
+	return m
+}
+
+// merge_from decodes buf into m, merging as protobuf does: scalars
+// overwrite, repeated fields append, messages merge. depth is 0 at a root.
+pub fn (mut m Nested) merge_from(buf []u8, depth int) ! {
+	if depth > protobuf.max_decode_depth {
+		return error('exceeded maximum recursion depth')
+	}
 	mut d := protobuf.Decoder{
 		buf: buf
 	}
@@ -102,13 +102,12 @@ pub fn Nested.decode(buf []u8) !Nested {
 			}
 		}
 	}
-	return m
 }
 
 pub fn (m &Nested) to_any() GoogleProtobuf_Any {
 	return GoogleProtobuf_Any{
 		type_url: 'type.googleapis.com/Nested'
-		value: m.encode()
+		value:    m.encode()
 	}
 }
 
@@ -492,6 +491,16 @@ pub fn (m &Scalars) encode() []u8 {
 
 pub fn Scalars.decode(buf []u8) !Scalars {
 	mut m := Scalars{}
+	m.merge_from(buf, 0)!
+	return m
+}
+
+// merge_from decodes buf into m, merging as protobuf does: scalars
+// overwrite, repeated fields append, messages merge. depth is 0 at a root.
+pub fn (mut m Scalars) merge_from(buf []u8, depth int) ! {
+	if depth > protobuf.max_decode_depth {
+		return error('exceeded maximum recursion depth')
+	}
 	mut d := protobuf.Decoder{
 		buf: buf
 	}
@@ -563,16 +572,14 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 				m.rs << d.read_string()!
 			}
 			19 {
-				mv_nested := d.read_view()!
-				mut mb_nested := []u8{}
-				if old := m.nested {
-					mb_nested = old.encode()
-				}
-				mb_nested << mv_nested
-				m.nested = Nested.decode(mb_nested)!
+				mut nested_v := m.nested or { Nested{} }
+				nested_v.merge_from(d.read_view()!, depth + 1)!
+				m.nested = nested_v
 			}
 			20 {
-				m.rn << Nested.decode(d.read_view()!)!
+				mut rn_v := Nested{}
+				rn_v.merge_from(d.read_view()!, depth + 1)!
+				m.rn << rn_v
 			}
 			21 {
 				mut sub := protobuf.Decoder{
@@ -583,12 +590,8 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 				for sub.more() {
 					mf, mw := sub.read_tag()!
 					match mf {
-						1 {
-							mk = sub.read_int32()!
-						}
-						2 {
-							mv = sub.read_int32()!
-						}
+						1 { mk = sub.read_int32()! }
+						2 { mv = sub.read_int32()! }
 						else { sub.skip(mw)! }
 					}
 				}
@@ -603,12 +606,8 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 				for sub.more() {
 					mf, mw := sub.read_tag()!
 					match mf {
-						1 {
-							mk = sub.read_string()!
-						}
-						2 {
-							mv = sub.read_string()!
-						}
+						1 { mk = sub.read_string()! }
+						2 { mv = sub.read_string()! }
 						else { sub.skip(mw)! }
 					}
 				}
@@ -623,12 +622,8 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 				for sub.more() {
 					mf, mw := sub.read_tag()!
 					match mf {
-						1 {
-							mk = sub.read_string()!
-						}
-						2 {
-							mv = Nested.decode(sub.read_view()!)!
-						}
+						1 { mk = sub.read_string()! }
+						2 { mv.merge_from(sub.read_view()!, depth + 1)! }
 						else { sub.skip(mw)! }
 					}
 				}
@@ -643,12 +638,8 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 				for sub.more() {
 					mf, mw := sub.read_tag()!
 					match mf {
-						1 {
-							mk = sub.read_uint32()!
-						}
-						2 {
-							mv = unsafe { Color(sub.read_int32()!) }
-						}
+						1 { mk = sub.read_uint32()! }
+						2 { mv = unsafe { Color(sub.read_int32()!) } }
 						else { sub.skip(mw)! }
 					}
 				}
@@ -663,12 +654,8 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 				for sub.more() {
 					mf, mw := sub.read_tag()!
 					match mf {
-						1 {
-							mk = sub.read_sint64()!
-						}
-						2 {
-							mv = sub.read_bool()!
-						}
+						1 { mk = sub.read_sint64()! }
+						2 { mv = sub.read_bool()! }
 						else { sub.skip(mw)! }
 					}
 				}
@@ -685,38 +672,29 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 				}
 			}
 			28 {
-				mv_cn := d.read_view()!
-				mut mb_cn := []u8{}
+				mut cn_v := Nested{}
 				if cur := m.choice {
 					if cur is Scalars_Cn {
-						mb_cn = cur.value.encode()
+						cn_v = cur.value
 					}
 				}
-				mb_cn << mv_cn
+				cn_v.merge_from(d.read_view()!, depth + 1)!
 				m.choice = Scalars_Cn{
-					value: Nested.decode(mb_cn)!
+					value: cn_v
 				}
 			}
 			29 {
-				mv_ts := d.read_view()!
-				mut mb_ts := []u8{}
-				if old := m.ts {
-					mb_ts = old.encode()
-				}
-				mb_ts << mv_ts
-				m.ts = GoogleProtobuf_Timestamp.decode(mb_ts)!
+				mut ts_v := m.ts or { GoogleProtobuf_Timestamp{} }
+				ts_v.merge_from(d.read_view()!, depth + 1)!
+				m.ts = ts_v
 			}
 			30 {
 				m.renamed_field = d.read_string()!
 			}
 			31 {
-				mv_packed := d.read_view()!
-				mut mb_packed := []u8{}
-				if old := m.packed {
-					mb_packed = old.encode()
-				}
-				mb_packed << mv_packed
-				m.packed = GoogleProtobuf_Any.decode(mb_packed)!
+				mut packed_v := m.packed or { GoogleProtobuf_Any{} }
+				packed_v.merge_from(d.read_view()!, depth + 1)!
+				m.packed = packed_v
 			}
 			else {
 				d.skip(wt)!
@@ -724,13 +702,12 @@ pub fn Scalars.decode(buf []u8) !Scalars {
 			}
 		}
 	}
-	return m
 }
 
 pub fn (m &Scalars) to_any() GoogleProtobuf_Any {
 	return GoogleProtobuf_Any{
 		type_url: 'type.googleapis.com/Scalars'
-		value: m.encode()
+		value:    m.encode()
 	}
 }
 
@@ -1136,6 +1113,16 @@ pub fn (m &GoogleProtobuf_Timestamp) encode() []u8 {
 
 pub fn GoogleProtobuf_Timestamp.decode(buf []u8) !GoogleProtobuf_Timestamp {
 	mut m := GoogleProtobuf_Timestamp{}
+	m.merge_from(buf, 0)!
+	return m
+}
+
+// merge_from decodes buf into m, merging as protobuf does: scalars
+// overwrite, repeated fields append, messages merge. depth is 0 at a root.
+pub fn (mut m GoogleProtobuf_Timestamp) merge_from(buf []u8, depth int) ! {
+	if depth > protobuf.max_decode_depth {
+		return error('exceeded maximum recursion depth')
+	}
 	mut d := protobuf.Decoder{
 		buf: buf
 	}
@@ -1155,7 +1142,6 @@ pub fn GoogleProtobuf_Timestamp.decode(buf []u8) !GoogleProtobuf_Timestamp {
 			}
 		}
 	}
-	return m
 }
 
 // as_time converts to time.Time (UTC); out-of-spec nanos are clamped
@@ -1172,14 +1158,14 @@ pub fn (m &GoogleProtobuf_Timestamp) as_time() time.Time {
 pub fn GoogleProtobuf_Timestamp.from_time(t time.Time) GoogleProtobuf_Timestamp {
 	return GoogleProtobuf_Timestamp{
 		seconds: t.unix()
-		nanos: t.nanosecond
+		nanos:   t.nanosecond
 	}
 }
 
 pub fn (m &GoogleProtobuf_Timestamp) to_any() GoogleProtobuf_Any {
 	return GoogleProtobuf_Any{
 		type_url: 'type.googleapis.com/google.protobuf.Timestamp'
-		value: m.encode()
+		value:    m.encode()
 	}
 }
 
@@ -1224,7 +1210,7 @@ pub fn GoogleProtobuf_Timestamp.from_json_value(a json2.Any) !GoogleProtobuf_Tim
 	secs, nanos := protobuf.parse_timestamp_rfc3339(s)!
 	return GoogleProtobuf_Timestamp{
 		seconds: secs
-		nanos: nanos
+		nanos:   nanos
 	}
 }
 
@@ -1266,6 +1252,16 @@ pub fn (m &GoogleProtobuf_Any) encode() []u8 {
 
 pub fn GoogleProtobuf_Any.decode(buf []u8) !GoogleProtobuf_Any {
 	mut m := GoogleProtobuf_Any{}
+	m.merge_from(buf, 0)!
+	return m
+}
+
+// merge_from decodes buf into m, merging as protobuf does: scalars
+// overwrite, repeated fields append, messages merge. depth is 0 at a root.
+pub fn (mut m GoogleProtobuf_Any) merge_from(buf []u8, depth int) ! {
+	if depth > protobuf.max_decode_depth {
+		return error('exceeded maximum recursion depth')
+	}
 	mut d := protobuf.Decoder{
 		buf: buf
 	}
@@ -1285,7 +1281,6 @@ pub fn GoogleProtobuf_Any.decode(buf []u8) !GoogleProtobuf_Any {
 			}
 		}
 	}
-	return m
 }
 
 // the packed message type name (the type_url after the last /)
@@ -1296,7 +1291,7 @@ pub fn (m &GoogleProtobuf_Any) type_name() string {
 pub fn (m &GoogleProtobuf_Any) to_any() GoogleProtobuf_Any {
 	return GoogleProtobuf_Any{
 		type_url: 'type.googleapis.com/google.protobuf.Any'
-		value: m.encode()
+		value:    m.encode()
 	}
 }
 
@@ -1356,7 +1351,7 @@ pub fn GoogleProtobuf_Any.from_json_value(a json2.Any) !GoogleProtobuf_Any {
 	value := pb_any_from_json(name, obj)!
 	return GoogleProtobuf_Any{
 		type_url: type_url
-		value: value
+		value:    value
 	}
 }
 
@@ -1374,9 +1369,7 @@ fn pb_any_to_json(pb_name string, pb_value []u8) !(json2.Any, bool) {
 		'google.protobuf.Any' {
 			return GoogleProtobuf_Any.decode(pb_value)!.json_value()!, true
 		}
-		else {
-			return error('protojson: unresolvable Any type `${pb_name}`')
-		}
+		else { return error('protojson: unresolvable Any type `${pb_name}`') }
 	}
 }
 
@@ -1400,8 +1393,6 @@ fn pb_any_from_json(pb_name string, pb_obj map[string]json2.Any) ![]u8 {
 			pb_v := pb_obj['value'] or { return error('protojson: Any of google.protobuf.Any missing "value"') }
 			return GoogleProtobuf_Any.from_json_value(pb_v)!.encode()
 		}
-		else {
-			return error('protojson: unresolvable Any type `${pb_name}`')
-		}
+		else { return error('protojson: unresolvable Any type `${pb_name}`') }
 	}
 }

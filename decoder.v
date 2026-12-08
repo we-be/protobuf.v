@@ -15,6 +15,11 @@ pub mut:
 	pos int
 }
 
+// max_decode_depth bounds message nesting in generated decode. Each level is
+// a native stack frame, so input nesting must not be left to the stack: 100
+// is the C++ and upb default, well inside V's default 8 MB stack.
+pub const max_decode_depth = 100
+
 pub fn (d &Decoder) more() bool {
 	return d.pos < d.buf.len
 }

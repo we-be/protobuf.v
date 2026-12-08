@@ -784,6 +784,21 @@ fn (mut g Gen) emit_message(mut b strings.Builder, path []string, m Message) ! {
 	b.writeln('')
 	b.writeln('pub fn ${vname}.decode(buf []u8) !${vname} {')
 	b.writeln('\tmut m := ${vname}{}')
+	b.writeln('\tm.merge_from(buf, 0)!')
+	b.writeln('\treturn m')
+	b.writeln('}')
+
+	// messages decode in place into their parent's value: a repeated
+	// occurrence merges without re-encoding, and no level copies its payload.
+	// depth counts the enclosing messages, so hostile nesting fails cleanly
+	// instead of overflowing the stack.
+	b.writeln('')
+	b.writeln('// merge_from decodes buf into m, merging as protobuf does: scalars')
+	b.writeln('// overwrite, repeated fields append, messages merge. depth is 0 at a root.')
+	b.writeln('pub fn (mut m ${vname}) merge_from(buf []u8, depth int) ! {')
+	b.writeln('\tif depth > protobuf.max_decode_depth {')
+	b.writeln("\t\treturn error('exceeded maximum recursion depth')")
+	b.writeln('\t}')
 	b.writeln('\tmut d := protobuf.Decoder{')
 	b.writeln('\t\tbuf: buf')
 	b.writeln('\t}')
@@ -807,7 +822,6 @@ fn (mut g Gen) emit_message(mut b strings.Builder, path []string, m Message) ! {
 		b.writeln('\t\t}')
 	}
 	b.writeln('\t}')
-	b.writeln('\treturn m')
 	b.writeln('}')
 
 	if g.cur_file_pkg == 'google.protobuf' && path.len == 0 {
@@ -1169,23 +1183,17 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 		if info.kind == .message {
 			// a message oneof arm merges with a prior value of the SAME arm;
 			// a different prior arm is replaced (merge with empty = the new one)
+			deref, addr := if g.is_boxed(scope, fld.number) { '*', '&' } else { '', '' }
 			b.writeln('\t\t\t${n} {')
-			b.writeln('\t\t\t\tmv_${name} := d.read_view()!')
-			b.writeln('\t\t\t\tmut mb_${name} := []u8{}')
+			b.writeln('\t\t\t\tmut ${name}_v := ${info.vtype}{}')
 			b.writeln('\t\t\t\tif cur := m.${of} {')
 			b.writeln('\t\t\t\t\tif cur is ${arm} {')
-			b.writeln('\t\t\t\t\t\tmb_${name} = cur.value.encode()')
+			b.writeln('\t\t\t\t\t\t${name}_v = ${deref}cur.value')
 			b.writeln('\t\t\t\t\t}')
 			b.writeln('\t\t\t\t}')
-			b.writeln('\t\t\t\tmb_${name} << mv_${name}')
-			if g.is_boxed(scope, fld.number) {
-				b.writeln('\t\t\t\tbox_${name} := ${info.vtype}.decode(mb_${name})!')
-				b.writeln('\t\t\t\tm.${of} = ${arm}{')
-				b.writeln('\t\t\t\t\tvalue: &box_${name}')
-			} else {
-				b.writeln('\t\t\t\tm.${of} = ${arm}{')
-				b.writeln('\t\t\t\t\tvalue: ${info.vtype}.decode(mb_${name})!')
-			}
+			b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
+			b.writeln('\t\t\t\tm.${of} = ${arm}{')
+			b.writeln('\t\t\t\t\tvalue: ${addr}${name}_v')
 			b.writeln('\t\t\t\t}')
 			b.writeln('\t\t\t}')
 			return
@@ -1211,7 +1219,13 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 		val_read := match info.kind {
 			.scalar { 'sub.${scalar_reader(fld.typ)}()!' }
 			.enum_ { 'unsafe { ${info.vtype}(sub.read_int32()!) }' }
-			.message { '${info.vtype}.decode(sub.read_view()!)!' }
+			.message { '' }
+		}
+		// a value field repeated inside one entry merges, like any message field
+		val_stmt := if info.kind == .message {
+			'mv.merge_from(sub.read_view()!, depth + 1)!'
+		} else {
+			'mv = ${val_read}'
 		}
 		// missing key or value fields fall back to zero values; last entry
 		// wins on duplicate keys, both per the proto3 spec
@@ -1225,7 +1239,7 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 		b.writeln('\t\t\t\t\tmf, mw := sub.read_tag()!')
 		b.writeln('\t\t\t\t\tmatch mf {')
 		b.writeln('\t\t\t\t\t\t1 { mk = ${map_key_read(fld.key_typ)} }')
-		b.writeln('\t\t\t\t\t\t2 { mv = ${val_read} }')
+		b.writeln('\t\t\t\t\t\t2 { ${val_stmt} }')
 		b.writeln('\t\t\t\t\t\telse { sub.skip(mw)! }')
 		b.writeln('\t\t\t\t\t}')
 		b.writeln('\t\t\t\t}')
@@ -1236,7 +1250,9 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 	if fld.label == .repeated {
 		if info.kind == .message {
 			b.writeln('\t\t\t${n} {')
-			b.writeln('\t\t\t\tm.${name} << ${info.vtype}.decode(d.read_view()!)!')
+			b.writeln('\t\t\t\tmut ${name}_v := ${info.vtype}{}')
+			b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
+			b.writeln('\t\t\t\tm.${name} << ${name}_v')
 			b.writeln('\t\t\t}')
 			return
 		}
@@ -1274,19 +1290,19 @@ fn (mut g Gen) emit_decode_field(mut b strings.Builder, scope []string, vname st
 	b.writeln('\t\t\t${n} {')
 	match info.kind {
 		.message {
-			// proto3 merges repeated occurrences of a message field; decoding
-			// the concatenation of the prior bytes and the new ones does that
-			b.writeln('\t\t\t\tmv_${name} := d.read_view()!')
-			b.writeln('\t\t\t\tmut mb_${name} := []u8{}')
-			b.writeln('\t\t\t\tif old := m.${name} {')
-			b.writeln('\t\t\t\t\tmb_${name} = old.encode()')
-			b.writeln('\t\t\t\t}')
-			b.writeln('\t\t\t\tmb_${name} << mv_${name}')
+			// proto3 merges repeated occurrences of a message field: decode the
+			// new bytes into a copy of the current value
 			if g.is_boxed(scope, fld.number) {
-				b.writeln('\t\t\t\tbox_${name} := ${info.vtype}.decode(mb_${name})!')
-				b.writeln('\t\t\t\tm.${name} = &box_${name}')
+				b.writeln('\t\t\t\tmut ${name}_v := ${info.vtype}{}')
+				b.writeln('\t\t\t\tif old := m.${name} {')
+				b.writeln('\t\t\t\t\t${name}_v = *old')
+				b.writeln('\t\t\t\t}')
+				b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
+				b.writeln('\t\t\t\tm.${name} = &${name}_v')
 			} else {
-				b.writeln('\t\t\t\tm.${name} = ${info.vtype}.decode(mb_${name})!')
+				b.writeln('\t\t\t\tmut ${name}_v := m.${name} or { ${info.vtype}{} }')
+				b.writeln('\t\t\t\t${name}_v.merge_from(d.read_view()!, depth + 1)!')
+				b.writeln('\t\t\t\tm.${name} = ${name}_v')
 			}
 		}
 		.enum_ {

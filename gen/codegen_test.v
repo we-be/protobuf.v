@@ -577,4 +577,141 @@ fn test_c_message_type() ! {
 
 fn test_capitalized_type_collision() {
 	assert_type_collision_rejected('syntax = "proto3"; message foo {} message Foo {}')
+
+// generated wire code against hostile and edge-case input: one harness
+// binary, built on first use, runs one check per failure mode
+const wire_src = 'syntax = "proto3";
+message Node {
+	Node next = 1;
+}
+message Inner {
+	string name = 1;
+	int32 num = 2;
+}
+message Wire {
+	int32 a = 1;
+	string role = 2;
+	Inner sub = 3;
+	map<int32, int32> mi = 4;
+	map<string, Inner> mn = 5;
+	repeated int32 rp = 6;
+	float f = 7;
+	double d = 8;
+	sint32 s = 9;
+	sfixed32 x = 10;
+	oneof pick {
+		Inner arm = 11;
+		int32 alt = 12;
+	}
+}'
+
+const wire_main = "module main
+
+import os
+import time
+import protobuf
+
+// n nested Node.next wrappers around inner
+fn chain(n int, inner []u8) []u8 {
+	mut lens := []int{len: n + 1}
+	lens[0] = inner.len
+	for i in 0 .. n {
+		lens[i + 1] = 1 + protobuf.varint_len(u64(lens[i])) + lens[i]
+	}
+	mut e := protobuf.Encoder{}
+	for i := n - 1; i >= 0; i-- {
+		e.write_tag(1, .len_delim)
+		e.write_varint(u64(lens[i]))
+	}
+	e.write_raw(inner)
+	return e.buf
+}
+
+fn times(b []u8, n int) []u8 {
+	mut out := []u8{cap: b.len * n}
+	for _ in 0 .. n {
+		out << b
+	}
+	return out
+}
+
+fn main() {
+	match os.args[1] {
+		'depth' {
+			Node.decode(chain(100, []u8{})) or { panic(err) }
+			if _ := Node.decode(chain(100000, []u8{})) {
+				panic('unbounded nesting decoded')
+			}
+		}
+		'copies' {
+			mut leaf := protobuf.Encoder{}
+			leaf.write_bytes_field(3, []u8{len: 1 << 20})
+			b := chain(100, leaf.buf)
+			before := u64(gc_heap_usage().total_bytes)
+			Node.decode(b) or { panic(err) }
+			assert u64(gc_heap_usage().total_bytes) - before < 8 << 20
+		}
+		'merge' {
+			// every occurrence carries an unknown field, so the merged value grows
+			sw := time.new_stopwatch()
+			w := Wire.decode(times([u8(0x1a), 0x02, 0x18, 0x01], 16000)) or { panic(err) }
+			o := Wire.decode(times([u8(0x5a), 0x02, 0x18, 0x01], 16000)) or { panic(err) }
+			assert sw.elapsed().milliseconds() < 500
+			sub := w.sub or { panic('sub lost') }
+			assert sub.pb_unknown.len == 32000
+			arm := o.pick or { panic('arm lost') }
+			assert arm is Wire_Arm && arm.value.pb_unknown.len == 32000
+		}
+		'mapmerge' {
+			// one entry: key '', then value {name: 'a'}, then value {num: 5}
+			w := Wire.decode([u8(0x2a), 0x0b, 0x0a, 0x00, 0x12, 0x03, 0x0a, 0x01, 0x61, 0x12,
+				0x02, 0x10, 0x05]) or { panic(err) }
+			assert w.mn[''] == Inner{
+				name: 'a'
+				num:  5
+			}
+		}
+		else {
+			panic('unknown check')
+		}
+	}
+	println('OK')
+}
+"
+
+const wire_dir = os.join_path(os.temp_dir(), 'vpbgen_wire_${os.getpid()}')
+
+fn wire_check(name string) {
+	bin := os.join_path(wire_dir, 'wire')
+	if !os.exists(bin) {
+		os.mkdir_all(wire_dir) or { panic(err) }
+		code := generate(parse(wire_src) or { panic(err) }, GenOpts{}) or { panic(err) }
+		os.write_file(os.join_path(wire_dir, 'w_pb.v'), code) or { panic(err) }
+		os.write_file(os.join_path(wire_dir, 'main.v'), wire_main) or { panic(err) }
+		vexe := os.getenv_opt('VEXE') or { 'v' }
+		res := os.exec([vexe, '-o', bin, wire_dir])
+		assert res.exit_code == 0, res.output
+	}
+	res := os.exec([bin, name])
+	assert res.exit_code == 0 && res.output.contains('OK'), '${name}: ${res.output}'
+}
+
+fn testsuite_end() {
+	os.rmdir_all(wire_dir) or {}
+}
+
+fn test_deep_nesting_is_an_error_not_a_stack_overflow() {
+	wire_check('depth')
+}
+
+fn test_nested_payload_is_not_copied_per_level() {
+	wire_check('copies')
+}
+
+fn test_repeated_message_occurrences_merge_in_linear_time() {
+	wire_check('merge')
+}
+
+fn test_map_entry_message_value_merges() {
+	wire_check('mapmerge')
 }
