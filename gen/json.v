@@ -344,7 +344,11 @@ fn (mut g Gen) emit_json_field_in(mut b strings.Builder, scope []string, vname s
 		b.writeln('\t\t\t\t}')
 	} else if fld.is_map {
 		b.writeln('\t\t\t\tfor mk, mv in protobuf.json_object(jv)! {')
-		b.writeln('\t\t\t\t\tm.${name}[${json_map_key_parse(fld.key_typ)}] = ${g.json_field_parse(info, fld, 'mv')}')
+		b.writeln('\t\t\t\t\tjson_key := ${json_map_key_parse(fld.key_typ)}')
+		b.writeln('\t\t\t\t\tif json_key in m.${name} {')
+		b.writeln("\t\t\t\t\t\treturn error('protojson: duplicate map key')")
+		b.writeln('\t\t\t\t\t}')
+		b.writeln('\t\t\t\t\tm.${name}[json_key] = ${g.json_field_parse(info, fld, 'mv')}')
 		b.writeln('\t\t\t\t}')
 	} else if fld.label == .repeated {
 		b.writeln('\t\t\t\tfor it in protobuf.json_array(jv)! {')

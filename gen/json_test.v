@@ -191,7 +191,7 @@ fn test_json_enum_number_range() ! {
 
 fn test_json_integer_map_spellings() ! {
 	json_program('message M { map<int64,int32> keys = 1; int64 n = 2; }', 'fn main() {
-	for s in [\'{"keys":{"1e2":1}}\', \'{"keys":{"1.0":1}}\'] {
+	for s in [\'{"keys":{"1e2":1}}\', \'{"keys":{"1.0":1}}\', \'{"keys":{"1":1,"01":2}}\'] {
 		if _ := M.from_json(s) { assert false, s }
 	}
 	m := M.from_json(\'{"keys":{"+1":1,"02":2},"n":"-0"}\') or { panic(err) }
