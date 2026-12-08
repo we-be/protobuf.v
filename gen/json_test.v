@@ -310,3 +310,16 @@ fn test_json_duplicate_field_names() ! {
 	}
 }')!
 }
+
+fn test_json_name_interpolation_literal() ! {
+	json_program('message M { int32 n = 1 [json_name = "\${1 + 1}"]; }', "import protobuf\nfn main() {\n m := M{n: 7}\n j := m.json() or { panic(err) }\n obj := protobuf.json_object(protobuf.json_parse(j) or { panic(err) }) or { panic(err) }\n assert obj.keys() == ['\\\${1 + 1}']\n q := M.from_json(j) or { panic(err) }\n assert q.n == 7\n}")!
+}
+
+fn test_json_name_quote_literal() ! {
+	json_program('message M { int32 n = 1 [json_name = "it\'s"]; }', "import protobuf\nfn main() {\n m := M{n: 7}\n j := m.json() or { panic(err) }\n obj := protobuf.json_object(protobuf.json_parse(j) or { panic(err) }) or { panic(err) }\n assert obj.keys() == ['it\\'s']\n q := M.from_json(j) or { panic(err) }\n assert q.n == 7\n}")!
+}
+
+fn test_json_name_proto_escapes_decoded() ! {
+	f := parse('syntax = "proto3"; message M { int32 n = 1 [json_name = "a\\\\b\\?c\\n\\x24\\u0027"]; }')!
+	assert f.messages[0].fields[0].json_name == "a\\b?c\n\$'"
+}

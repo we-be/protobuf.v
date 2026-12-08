@@ -1,6 +1,7 @@
 module gen
 
 import strings
+import strconv
 
 // Canonical proto3 JSON (protojson) method generator, opt-in via
 // GenOpts.json / vpbgen -json. Each message gets json()/json_value() and
@@ -9,6 +10,24 @@ import strings
 // 64-bit ints as strings, bytes as base64, defaults omitted except
 // presence fields, and special forms for the well-known types. Unknown
 // JSON fields are ignored on parse; pb_unknown does not survive JSON.
+
+// Schema text must never become executable V interpolation.
+fn v_str_lit(s string) string {
+	mut out := strings.new_builder(s.len + 2)
+	out.write_u8(`'`)
+	for c in s {
+		if c in [`\\`, `'`, `$`] {
+			out.write_u8(`\\`)
+			out.write_u8(c)
+		} else if c < 0x20 || c == 0x7f {
+			out.write_string('\\x' + c.hex())
+		} else {
+			out.write_u8(c)
+		}
+	}
+	out.write_u8(`'`)
+	return out.str()
+}
 
 // default lowerCamelCase JSON name derived from a proto field name
 // protobuf's ToJsonName: drop each underscore and uppercase the letter that
@@ -41,9 +60,9 @@ fn field_json_name(fld Field) string {
 fn field_json_key_pattern(fld Field) string {
 	jn := field_json_name(fld)
 	if jn == fld.name {
-		return "'${jn}'"
+		return v_str_lit(jn)
 	}
-	return "'${jn}', '${fld.name}'"
+	return '${v_str_lit(jn)}, ${v_str_lit(fld.name)}'
 }
 
 fn json_map_key_emit(key_typ string) string {
@@ -242,11 +261,11 @@ fn (mut g Gen) emit_json_methods(mut b strings.Builder, vname string, scope []st
 fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname string, fld Field) ! {
 	info := g.field_info(scope, vname, fld)!
 	name := sanitize(fld.name)
-	jn := field_json_name(fld)
+	jn := v_str_lit(field_json_name(fld))
 	if fld.oneof != '' {
 		b.writeln('\tif ov := m.${sanitize(fld.oneof)} {')
 		b.writeln('\t\tif ov is ${vname}_${camel(fld.name)} {')
-		b.writeln("\t\t\to['${jn}'] = ${g.json_field_emit(info, fld, 'ov.value')}")
+		b.writeln('\t\t\to[${jn}] = ${g.json_field_emit(info, fld, 'ov.value')}')
 		b.writeln('\t\t}')
 		b.writeln('\t}')
 		return
@@ -260,7 +279,7 @@ fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname 
 		b.writeln('\t\t\tv := m.${name}[k]')
 		b.writeln('\t\t\t${name}_o[${json_map_key_emit(fld.key_typ)}] = ${g.json_field_emit(info, fld, 'v')}')
 		b.writeln('\t\t}')
-		b.writeln("\t\to['${jn}'] = json2.Any(${name}_o)")
+		b.writeln('\t\to[${jn}] = json2.Any(${name}_o)')
 		b.writeln('\t}')
 		return
 	}
@@ -270,13 +289,13 @@ fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname 
 		b.writeln('\t\tfor v in m.${name} {')
 		b.writeln('\t\t\t${name}_a << ${g.json_field_emit(info, fld, 'v')}')
 		b.writeln('\t\t}')
-		b.writeln("\t\to['${jn}'] = json2.Any(${name}_a)")
+		b.writeln('\t\to[${jn}] = json2.Any(${name}_a)')
 		b.writeln('\t}')
 		return
 	}
 	if fld.label == .optional || info.kind == .message {
 		b.writeln('\tif ${name} := m.${name} {')
-		b.writeln("\t\to['${jn}'] = ${g.json_field_emit(info, fld, name)}")
+		b.writeln('\t\to[${jn}] = ${g.json_field_emit(info, fld, name)}')
 		b.writeln('\t}')
 		return
 	}
@@ -286,7 +305,7 @@ fn (mut g Gen) emit_json_field_out(mut b strings.Builder, scope []string, vname 
 		zero_check(fld.typ, 'm.${name}')
 	}
 	b.writeln('\tif ${guard} {')
-	b.writeln("\t\to['${jn}'] = ${g.json_field_emit(info, fld, 'm.${name}')}")
+	b.writeln('\t\to[${jn}] = ${g.json_field_emit(info, fld, 'm.${name}')}')
 	b.writeln('\t}')
 }
 
