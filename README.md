@@ -1,5 +1,12 @@
 # protobuf.v
 
+> [!NOTE]
+> **This library is no longer developed.** V 0.5.3 and later ship a proto3
+> runtime and generator in the standard library (`encoding.protobuf` and
+> `v pbgen`), and new work belongs there. What this library does that the
+> standard one does not yet is being raised upstream, one issue at a time. The
+> code and the releases stay available; the last release is 1.5.1.
+
 [![CI](https://github.com/we-be/protobuf.v/actions/workflows/ci.yml/badge.svg)](https://github.com/we-be/protobuf.v/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/we-be/protobuf.v)](https://github.com/we-be/protobuf.v/releases)
 
